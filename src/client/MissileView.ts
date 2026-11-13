@@ -568,7 +568,7 @@ export class MissileView implements MissileSink {
      * small emissive sphere with a point light in the middle of it.
      *
      * Both go straight onto the missile's own entity, which already carries the
-     * `Transform64` that `ShadedGeometrySystem3` and `LightSystem3` each want --
+     * `Transform64` that `ShadedGeometrySystem` and `LightSystem` each want --
      * so a plasma bolt costs two components on a body that exists anyway, where
      * a rocket costs three entities and three attachments. Neither needs taking
      * away: they leave with the body, which is why `despawn` has nothing to do

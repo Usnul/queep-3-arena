@@ -200,7 +200,7 @@ export function hasFlashModel(weapon: string): boolean {
  * field either of them cares about rather than only the ones that changed.
  * Writing to a component already in the scene is supported for four of the five:
  * `color`, `intensity`, `distance` and `castShadow` carry signals that
- * `LightSystem3` subscribes to and refreshes Shade's light from.
+ * `LightSystem` subscribes to and refreshes Shade's light from.
  *
  * `type` does **not**. It is read once, in `link`, to decide which Shade light
  * to build, and it is not in the followed set -- so a flash that wanted to be a

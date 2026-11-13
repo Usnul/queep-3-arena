@@ -47,7 +47,7 @@ import type { Setting, SettingsPage } from './Settings.ts';
  * Structural rather than meep's `Camera`, so the page can be built and tested
  * without a graphics engine. `main.ts` hands over the `Camera` component itself
  * and not `graphics.camera.camera`: unlike the view weapon (D-081), this writes
- * a value that `CameraSystem3` copies forward rather than reads a pose it has
+ * a value that `CameraSystem` copies forward rather than reads a pose it has
  * already copied.
  */
 export interface CameraHost {

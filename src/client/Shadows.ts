@@ -34,7 +34,7 @@
  * assumed, because the failure mode of each is a setting that appears to work
  * and does not.
  *
- * `Light.castShadow` is an `ObservedBoolean`, and `LightSystem3.link` puts it in
+ * `Light.castShadow` is an `ObservedBoolean`, and `LightSystem.link` puts it in
  * the `observed_properties` it binds a `refresh` to -- alongside colour,
  * intensity, angle, penumbra and distance. So writing the component copies the
  * flag onto Shade's own light and raises `scene.lights.needsUpdate`, which is

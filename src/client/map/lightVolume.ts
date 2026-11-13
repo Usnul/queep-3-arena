@@ -25,7 +25,7 @@
  *   and the SDF shadow tracer's penumbra for the sun.
  *
  * All three are off at `radius = 0`, which is what a map's lights get, because
- * **the ECS `Light` component has no source-size field** -- `LightSystem3`
+ * **the ECS `Light` component has no source-size field** -- `LightSystem`
  * copies colour, intensity, shadow flag, cone angle, penumbra and distance onto
  * Shade's light and there is nothing to copy for extent. See GAP-030.
  *
@@ -196,7 +196,7 @@ export function applyLightVolumes(
     /*
      A light already uploaded to the GPU keeps the values it was uploaded with:
      the table is rebuilt only when the collection's version moves, and changing
-     a light in place does not move it. `LightSystem3` says the same thing about
+     a light in place does not move it. `LightSystem` says the same thing about
      its own writes, in more words.
     */
     if (sized > 0 || suns > 0) lights.needsUpdate = true;

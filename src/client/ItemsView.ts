@@ -26,7 +26,7 @@
  * spinning, because a pickup that is not `present` skips the animation below --
  * which is how one dead flag produced two symptoms that looked like two bugs.
  *
- * Visibility in Shade is membership: `ShadedGeometrySystem3` adds a `Mesh` to
+ * Visibility in Shade is membership: `ShadedGeometrySystem` adds a `Mesh` to
  * the scene in `link` and removes it in `unlink`, and there is no per-node
  * visible bit to set. Removing the component runs `unlink`; putting the *same
  * instance* back runs `link` again, and `link` reuses the `Geometry` and the

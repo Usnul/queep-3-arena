@@ -25,7 +25,7 @@
  * geometry and lights, and sampled per shading point at runtime. Which is to say
  * the ambient term becomes a function of *where you are standing*.
  *
- * **The whole runtime side is a component.** `VolumetricLightMapSystem3` takes
+ * **The whole runtime side is a component.** `VolumetricLightMapSystem` takes
  * whichever `VolumetricLightMap` linked first and uploads its bytes to the one
  * `Brick4LightMap` the scene keeps, re-uploading when the device restarts. So
  * loading a bake is: fetch, assign, attach to an entity.
@@ -177,7 +177,7 @@ export async function loadVolumetricLightMap(baseUrl: string): Promise<Volumetri
 }
 
 /**
- * Hang the map on an entity, which is how `VolumetricLightMapSystem3` finds it.
+ * Hang the map on an entity, which is how `VolumetricLightMapSystem` finds it.
  *
  * One per scene: the system takes the first component to link and makes the
  * rest wait, so this is called once per level load.

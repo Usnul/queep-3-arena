@@ -492,7 +492,7 @@ export function mediumFor(preset: AtmospherePreset): ParticipatingMedia {
  * Null when {@link worldBoxOf} could not size the box.
  *
  * **The transform is the box.** Shade's `ParticipatingMediaVolume` is a unit
- * cube centred on the origin posed by a transform, and `ParticipatingMediaSystem3`
+ * cube centred on the origin posed by a transform, and `ParticipatingMediaSystem`
  * copies the entity's `Transform64` onto it verbatim -- so position is the box's
  * centre and scale is its full extent, with no half-extent anywhere in the
  * chain. Rotation is left identity; the bounds this is built from are

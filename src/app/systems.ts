@@ -41,13 +41,13 @@
  * most of these declare none, so they score zero and `Array.prototype.sort`'s
  * stability decides -- which is a specified guarantee, not an accident. The
  * engine's own systems reference components, score above zero, and therefore
- * run first. That is the arrangement these want: `CameraSystem3` before the
+ * run first. That is the arrangement these want: `CameraSystem` before the
  * presentation pass that reads the camera.
  *
  * **...which is exactly why {@link ViewSystem} does declare some.** The camera
- * pose has to be written *before* `CameraSystem3` copies it, and the only lever
+ * pose has to be written *before* `CameraSystem` copies it, and the only lever
  * on that is the score. It declares `Camera` and `Transform64` for write,
- * `CameraSystem3` declares both for read, and a writer outranks a reader --
+ * `CameraSystem` declares both for read, and a writer outranks a reader --
  * which needs *both* to be writes for a reason that is entirely in the
  * scoring's arithmetic and is written out at the declaration. That is the one
  * place where this port asks the scheduler for an ordering rather than taking
@@ -218,14 +218,14 @@ export function bodyStateOf(player: PlayerController): BodyState {
  * That is what was reported as "projectiles move with jerks", and the projectile
  * was the messenger.
  *
- * The ordering one: `CameraSystem3` copies the camera entity's `Transform64` onto
+ * The ordering one: `CameraSystem` copies the camera entity's `Transform64` onto
  * Shade's camera in its own `update`, so a pose written after it is a frame late
  * (D-081's first half). It has to be written *before* it, and meep decides that
  * by declared component access rather than by registration order.
  * `updateExecutionOrder` scores each referenced component by the incoming edges
  * on the component dependency graph, times four for Create, two for Write, one
  * for Read -- so a system that **writes** `Transform64` sorts above one that only
- * reads it, which `CameraSystem3` does. Measured rather than assumed:
+ * reads it, which `CameraSystem` does. Measured rather than assumed:
  * `test/interpolation.test.ts` pins the resulting order, and the declaration
  * here is honest rather than tactical, because writing the camera entity's
  * transform is exactly what this does.
@@ -251,7 +251,7 @@ export class ViewSystem extends System<never> {
      * to registration order. Writing both puts an edge in each direction, which
      * gives both components an in-degree and makes the write weighting actually
      * bite. Found by writing the ordering test against a rig containing only
-     * this system and `CameraSystem3`, where it tied.
+     * this system and `CameraSystem`, where it tied.
      */
     override components_used = [
         ResourceAccessSpecification.from(
@@ -552,7 +552,7 @@ export class PresentationSystem extends System<never> {
         /*
          `graphics.camera.camera.transform`, and **not** the camera entity's.
 
-         They hold different poses whenever the player is turning. `CameraSystem3`
+         They hold different poses whenever the player is turning. `CameraSystem`
          copies the camera entity onto Shade's camera during its own `update`,
          and it references components so it sorts ahead of this one -- so by the
          time this line runs, the renderer's camera is the pose `ViewSystem`
@@ -616,7 +616,7 @@ export class PresentationSystem extends System<never> {
  * On `update` rather than the fixed step, and deliberately: this is the tool the
  * conversions are inspected with, so a camera that moves as smoothly as the
  * display allows is worth more than one that is a step fresher. It costs the
- * frame the pose was written for -- `CameraSystem3` sorts ahead of this and has
+ * frame the pose was written for -- `CameraSystem` sorts ahead of this and has
  * already copied the previous one -- which is exactly what the arrangement it
  * replaces cost, and nothing is being aimed.
  */

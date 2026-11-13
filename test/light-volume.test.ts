@@ -110,7 +110,7 @@ describe('sizing the lights a map brought with it', () => {
     });
 
     it('counts a bundle light that no scene light stands at', () => {
-        // The failure that matters: `LightSystem3` never linked, so the picture
+        // The failure that matters: `LightSystem` never linked, so the picture
         // is unchanged and nothing in the engine says a word about it.
         const report = applyLightVolumes(collection([]), [bundleLight(0, 0, 0, 0.4)], null);
 

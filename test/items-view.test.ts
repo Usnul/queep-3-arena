@@ -93,7 +93,7 @@ describe('a collected pickup leaves the scene', () => {
     /*
      The bug, stated as the thing it broke. `ShadedGeometryFlags.Visible` did not
      hide anything, so this asserts against the mechanism that does: Shade's
-     notion of visible is membership, and `ShadedGeometrySystem3` adds its `Mesh`
+     notion of visible is membership, and `ShadedGeometrySystem` adds its `Mesh`
      in `link` and removes it in `unlink`.
     */
     it('takes the mesh off the entity, and puts it back on respawn', () => {

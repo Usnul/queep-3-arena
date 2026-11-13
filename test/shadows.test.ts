@@ -16,7 +16,7 @@
  * can actually happen are asserted from the CPU side:
  *
  *   - **The flag is written somewhere nothing reads.** Shade's own light has a
- *     `casts_shadow` and `LightSystem3` overwrites it from the component on
+ *     `casts_shadow` and `LightSystem` overwrites it from the component on
  *     every `refresh`, so the obvious place is the wrong one. `writes through
  *     the observable the engine binds to` is the guard, and it uses meep's real
  *     `Light` rather than a stand-in for exactly that reason.
@@ -214,7 +214,7 @@ describe('a light that outlives the menu', () => {
     });
 
     /*
-     The guard against writing the flag somewhere nothing reads. `LightSystem3`
+     The guard against writing the flag somewhere nothing reads. `LightSystem`
      binds a `refresh` to `component.castShadow.onChanged` and copies the value
      onto Shade's light from there -- so a write that does not raise that signal
      reaches the GPU on the next unrelated property change and not before, which

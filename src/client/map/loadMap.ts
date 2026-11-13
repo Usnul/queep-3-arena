@@ -184,7 +184,7 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
         /*
          `l.sourceRadius` -- how big the emitter is, as against how far it
          reaches -- cannot be set here: the component has no field for it and
-         Shade's own light is private to `LightSystem3` (GAP-030). It is applied
+         Shade's own light is private to `LightSystem` (GAP-030). It is applied
          to the renderer's lights afterwards, by `applyLightVolumes`.
         */
         /*

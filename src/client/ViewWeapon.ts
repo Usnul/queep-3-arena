@@ -27,7 +27,7 @@
  * air where you were standing, which snapped back into your hands the moment you
  * selected it again. One dead flag, and both halves of the complaint.
  *
- * Visibility in Shade is membership: `ShadedGeometrySystem3` adds a `Mesh` to
+ * Visibility in Shade is membership: `ShadedGeometrySystem` adds a `Mesh` to
  * the scene in `link` and removes it in `unlink`, and `Node3D` has no per-node
  * visible bit to set. So `show` adds and removes the component, exactly as
  * `ItemsView` does for a collected pickup (D-086, D-088). The entity and its
@@ -157,7 +157,7 @@ export interface HitscanTrailSink {
  * **It has to be the pose the *frame* is drawn from, not the camera entity's.**
  * The two are not the same object and are never the same value: `Engine`
  * subscribes `entityManager.update` to the ticker in its constructor, so
- * `CameraSystem3` copies the camera entity onto Shade's camera *before* any
+ * `CameraSystem` copies the camera entity onto Shade's camera *before* any
  * application tick handler runs, and the pose it copied is therefore the one
  * written at the end of the previous tick. A gun placed from the entity's
  * transform is a whole tick of mouse movement ahead of the camera it is supposed
@@ -686,7 +686,7 @@ export class ViewWeapon implements ViewWeaponSink {
      * `camera` is the renderer's own camera pose -- see {@link CameraPose},
      * which is the whole of what makes this correct. Where in the tick this is
      * called does not matter, and that is the point: the pose is only written by
-     * `CameraSystem3`, inside `entityManager.update`, so it is already settled
+     * `CameraSystem`, inside `entityManager.update`, so it is already settled
      * by the time any application handler runs.
      */
     update(camera: CameraPose, deltaSeconds: number, state: ViewWeaponState): void {
@@ -699,7 +699,7 @@ export class ViewWeapon implements ViewWeaponSink {
          Placed before it is shown, rather than after. A weapon that has been put
          away still carries the pose it was last drawn at, and one that has never
          been drawn carries none at all, so showing first hands
-         `ShadedGeometrySystem3.link` -- which copies the transform onto its
+         `ShadedGeometrySystem.link` -- which copies the transform onto its
          `Mesh` as its final act -- either a stale pose or the world origin, and
          then corrects it on the next transform signal. Nothing renders in
          between, so this is one redundant placement saved rather than a frame
