@@ -251,7 +251,7 @@ function buildColorStops(positions: readonly number[], data: readonly number[]) 
 function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
     const init = new NodeGraph();
 
-    const setAge = particle_node(init, 'setAttribute', { name: 'age' });
+    const setAge = particle_node(init, 'setParticleField', { name: 'age' });
     particle_wire(init, setAge, 'value', [0]);
 
     let isCore: number | null = null;
@@ -289,7 +289,7 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
         spec.particleLife.max,
         spec.core?.particleLife
     );
-    const setLifetime = particle_node(init, 'setAttribute', { name: 'lifetime' });
+    const setLifetime = particle_node(init, 'setParticleField', { name: 'lifetime' });
     particle_wire(init, setLifetime, 'value', lifetime);
 
     const baseSize = randRange(
@@ -297,17 +297,17 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
         spec.particleSize.max,
         spec.core?.particleSize
     );
-    const setBaseSize = particle_node(init, 'setAttribute', { name: 'base_size' });
+    const setBaseSize = particle_node(init, 'setParticleField', { name: 'base_size' });
     particle_wire(init, setBaseSize, 'value', baseSize);
 
     const initSize = particle_node(init, 'mul');
     particle_wire(init, initSize, 'a', baseSize);
     particle_wire(init, initSize, 'b', [spec.scaleValues[0]!]);
-    const setSize = particle_node(init, 'setAttribute', { name: 'size' });
+    const setSize = particle_node(init, 'setParticleField', { name: 'size' });
     particle_wire(init, setSize, 'value', initSize);
 
     const colorStops = buildColorStops(spec.colorPositions, spec.colorData);
-    const setColor = particle_node(init, 'setAttribute', { name: 'color' });
+    const setColor = particle_node(init, 'setParticleField', { name: 'color' });
     particle_wire(init, setColor, 'value', [...colorStops[0]!.color]);
 
     const emitterPos = particle_node(init, 'builtin', { id: VM_BUILTIN.EMITTER_POSITION });
@@ -324,7 +324,7 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
         particle_wire(init, posAdd, 'b', offset);
         posSource = posAdd;
     }
-    const setPos = particle_node(init, 'setAttribute', { name: 'position' });
+    const setPos = particle_node(init, 'setParticleField', { name: 'position' });
     particle_wire(init, setPos, 'value', posSource);
 
     const speed = randRange(
@@ -419,21 +419,21 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
     const vel = particle_node(init, 'scale');
     particle_wire(init, vel, 'v', dirNode);
     particle_wire(init, vel, 's', speed);
-    const setVel = particle_node(init, 'setAttribute', { name: 'velocity' });
+    const setVel = particle_node(init, 'setParticleField', { name: 'velocity' });
     particle_wire(init, setVel, 'value', vel);
 
     const update = new NodeGraph();
 
     const dt = particle_node(update, 'builtin', { id: VM_BUILTIN.DELTA_TIME });
-    const prevAge = particle_node(update, 'attribute', { name: 'age' });
+    const prevAge = particle_node(update, 'particleField', { name: 'age' });
     const age = particle_node(update, 'add');
     particle_wire(update, age, 'a', prevAge);
     particle_wire(update, age, 'b', dt);
 
-    const updateAge = particle_node(update, 'setAttribute', { name: 'age' });
+    const updateAge = particle_node(update, 'setParticleField', { name: 'age' });
     particle_wire(update, updateAge, 'value', age);
 
-    const lifeAttr = particle_node(update, 'attribute', { name: 'lifetime' });
+    const lifeAttr = particle_node(update, 'particleField', { name: 'lifetime' });
     const dead = particle_node(update, 'compare', { op: 'ge' });
     particle_wire(update, dead, 'a', age);
     particle_wire(update, dead, 'b', lifeAttr);
@@ -441,15 +441,15 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
     const killNode = particle_node(update, 'kill');
     particle_wire(update, killNode, 'condition', dead);
 
-    const posAttr = particle_node(update, 'attribute', { name: 'position' });
-    const velAttr = particle_node(update, 'attribute', { name: 'velocity' });
+    const posAttr = particle_node(update, 'particleField', { name: 'position' });
+    const velAttr = particle_node(update, 'particleField', { name: 'velocity' });
     const stepPos = particle_node(update, 'scale');
     particle_wire(update, stepPos, 'v', velAttr);
     particle_wire(update, stepPos, 's', dt);
     const nextPos = particle_node(update, 'add');
     particle_wire(update, nextPos, 'a', posAttr);
     particle_wire(update, nextPos, 'b', stepPos);
-    const updatePos = particle_node(update, 'setAttribute', { name: 'position' });
+    const updatePos = particle_node(update, 'setParticleField', { name: 'position' });
     particle_wire(update, updatePos, 'value', nextPos);
 
     const rawT = particle_node(update, 'div');
@@ -458,7 +458,7 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
     const t = particle_node(update, 'saturate');
     particle_wire(update, t, 'x', rawT);
 
-    const baseSizeAttr = particle_node(update, 'attribute', { name: 'base_size' });
+    const baseSizeAttr = particle_node(update, 'particleField', { name: 'base_size' });
     const scaleFactor = particle_node(update, 'curveLiteral', {
         curve: linearCurve(spec.scalePositions, spec.scaleValues),
     });
@@ -466,12 +466,12 @@ function buildParticleEffect(spec: ParticleBurstSpec): AuthoredParticleEffect {
     const nextSize = particle_node(update, 'mul');
     particle_wire(update, nextSize, 'a', baseSizeAttr);
     particle_wire(update, nextSize, 'b', scaleFactor);
-    const updateSize = particle_node(update, 'setAttribute', { name: 'size' });
+    const updateSize = particle_node(update, 'setParticleField', { name: 'size' });
     particle_wire(update, updateSize, 'value', nextSize);
 
     const nextColor = particle_node(update, 'gradientRGBA', { stops: colorStops });
     particle_wire(update, nextColor, 't', t);
-    const updateColor = particle_node(update, 'setAttribute', { name: 'color' });
+    const updateColor = particle_node(update, 'setParticleField', { name: 'color' });
     particle_wire(update, updateColor, 'value', nextColor);
 
     const compiled = create_particle_effect({ layout: PARTICLE_LAYOUT, init, update });
@@ -1581,10 +1581,10 @@ export class Effects {
             age_from: spec.ageFrom,
             age_to: spec.ageTo,
             /*
-             Required by the helper and ignored by the renderer: `Trail3DSystem3`
-             draws the dynamic path, which has one pipeline and one vertex layout
-             -- position and colour -- and says so in its own docblock. The
-             tracer sprite is named because it is what Q3 draws this with and
+             Required by the helper and ignored by the renderer: `Trail3DSystem`
+             extrudes the tube in the vertex stage and draws it unlit, in the
+             trail's colour faded by each knot's age, with no texture to sample.
+             The tracer sprite is named because it is what Q3 draws this with and
              what a textured backend would want; nothing here reads it.
             */
             texture: '/assets/built/fx/tracer.png',

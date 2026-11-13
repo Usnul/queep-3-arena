@@ -11,26 +11,27 @@
  *
  * ---
  *
- * The engine seeds a `Trail3D` two ways and neither of them bends.
- * `seed_trail_tube` collapses every knot onto the head and lets the entity's
- * travel draw the shape -- a wake, which needs something that moves.
- * `seed_trail_stroke` lays the whole shape down at birth, which is what a beam
- * is, and lays it down as **two** knots sharing **one** frame, for the reason it
- * writes in its own margin: "the stroke is straight, so every ring shares one
- * frame and no transport is needed".
+ * The engine lays a `Trail3D` down two ways and neither of them bends. A wake
+ * keeps `Trail3DFlags.Spawning`: its head follows the entity's transform and the
+ * GPU lays knots down behind it, so the entity's travel draws the shape -- which
+ * needs something that moves. `seed_trail_stroke` lays the whole shape down at
+ * birth, which is what a beam is, and lays it down as **two** knots sharing
+ * **one** frame, for the reason it writes in its own margin: "the stroke is
+ * straight, so every ring shares one frame and no transport is needed".
  *
  * A tube of knots is otherwise the right shape for a helix, so this is
  * `seed_trail_stroke` with those two assumptions taken back out: as many knots as
  * the curve needs, and a parallel-transported frame per knot instead of one for
  * all of them. The transport is `tube_frame_transport`, which is the engine's
- * own -- the rotation-minimising frame a moving trail's head uses when it turns a
- * corner -- so a wound tube bends by the same code a dragged one does and there
- * is no second answer to what a bend is.
+ * own -- the GPU's `trail_frame_transport`, which turns a moving trail's head
+ * through a corner, is the same arithmetic -- so a wound tube bends by the same
+ * rule a dragged one does and there is no second answer to what a bend is.
  *
- * Aged, faded and drawn by everything downstream of the knots, unchanged: the
- * simulator only ever touches age, alpha and the along-tube UV
- * (`TubeXFixedPhysicsSimulator`), so a seeded curve stays the curve it was
- * seeded as.
+ * The knots go into a `TrailKnots` on `Trail3D.knots`, the authored layout
+ * `Trail3DSystem` uploads once when the trail registers. From then on the GPU
+ * only ages them, and fades them by the trail's `fade` curve over `color.a`, as
+ * it does every other trail: a laid-down curve stays the curve it was laid down
+ * as.
  *
  * Everything here is meep space -- metres, Y up. The one caller is the railgun's
  * spiral and it converts Q3's numbers on the way in; see D-157.
@@ -38,10 +39,7 @@
 
 import Trail3D from '@woosh/meep-engine/src/engine/graphics/ecs/trail3d/Trail3D.js';
 import { Trail3DFlags } from '@woosh/meep-engine/src/engine/graphics/ecs/trail3d/Trail3DFlags.js';
-import {
-    TUBE_ATTRIBUTE_ADDRESS_AGE,
-    TUBE_ATTRIBUTE_ADDRESS_UV_V,
-} from '@woosh/meep-engine/src/engine/graphics/trail/tube/tube_attributes_spec.js';
+import { TrailKnots } from '@woosh/meep-engine/src/engine/graphics/trail/TrailKnots.js';
 import { tube_frame_transport } from '@woosh/meep-engine/src/engine/graphics/trail/tube/tube_frame.js';
 import { v3_orthonormal_matrix_from_normal } from '@woosh/meep-engine/src/core/geom/vec3/v3_orthonormal_matrix_from_normal.js';
 
@@ -100,10 +98,11 @@ export interface HelixStroke {
  *
  * Knot count is `round(length / knotSpacing) + 1`, at least two, and what bounds
  * it is whatever bounds the axis. The railgun's is the 8192-unit trace in
- * `Weapons`, which at the C's five-unit spacing is 1639 knots and about fifteen
- * thousand ring vertices -- the worst case a Q3 map can produce, and a shot fired
- * down the longest sight line in the game. There is no cap here because the
- * caller's own range already is one.
+ * `Weapons`, which at the C's five-unit spacing is 1639 knots and 1638 drawn
+ * segments -- the worst case a Q3 map can produce, and a shot fired down the
+ * longest sight line in the game. There is no cap here because the caller's own
+ * range already is one: an authored layout is not held to the 1024 knots a
+ * wake's ring is.
  *
  * Throws on a zero-length axis, the way `seed_trail_stroke` asserts on one: a
  * helix with no axis has no frame to wind around and no tangent to transport.
@@ -133,16 +132,11 @@ export function makeHelixStroke(spec: HelixStroke): Trail3D {
     // The shape was decided here; there is nothing to drag the head onto.
     trail.clearFlag(Trail3DFlags.Spawning);
 
-    const knots = Math.max(2, Math.round(length / spec.knotSpacing) + 1);
+    const count = Math.max(2, Math.round(length / spec.knotSpacing) + 1);
 
-    trail.build(knots);
+    const knots = new TrailKnots();
 
-    const tube = trail.tube!;
-
-    trail.time = 0;
-    trail.trailingIndex = 0;
-    trail.timeSinceLastUpdate = 0;
-    trail.distanceSinceLastUpdate = 0;
+    knots.setCount(count);
 
     const inv = 1 / length;
 
@@ -166,7 +160,6 @@ export function makeHelixStroke(spec: HelixStroke): Trail3D {
     const vy = frame[4]!;
     const vz = frame[5]!;
 
-    const color = trail.color;
     const maxAge = trail.maxAge;
 
     /*
@@ -185,8 +178,8 @@ export function makeHelixStroke(spec: HelixStroke): Trail3D {
     let previousNormalY = 0;
     let previousNormalZ = 0;
 
-    for (let i = 0; i < knots; i++) {
-        const f = i / (knots - 1);
+    for (let i = 0; i < count; i++) {
+        const f = i / (count - 1);
 
         const s = length * f;
         const angle = turn * s;
@@ -194,12 +187,9 @@ export function makeHelixStroke(spec: HelixStroke): Trail3D {
         const c = Math.cos(angle);
         const n = Math.sin(angle);
 
-        tube.setKnotPosition(
-            i,
-            spec.from.x + ax * s + spec.radius * (c * ux + n * vx),
-            spec.from.y + ay * s + spec.radius * (c * uy + n * vy),
-            spec.from.z + az * s + spec.radius * (c * uz + n * vz)
-        );
+        const px = spec.from.x + ax * s + spec.radius * (c * ux + n * vx);
+        const py = spec.from.y + ay * s + spec.radius * (c * uy + n * vy);
+        const pz = spec.from.z + az * s + spec.radius * (c * uz + n * vz);
 
         const tx = (ax + swing * (-n * ux + c * vx)) * tangentScale;
         const ty = (ay + swing * (-n * uy + c * vy)) * tangentScale;
@@ -225,26 +215,25 @@ export function makeHelixStroke(spec: HelixStroke): Trail3D {
         previousNormalY = frame[1]!;
         previousNormalZ = frame[2]!;
 
-        tube.setKnotFrame(
+        const age = (spec.ageFrom + (spec.ageTo - spec.ageFrom) * f) * maxAge;
+
+        knots.setKnot(
             i,
+            px,
+            py,
+            pz,
             frame[0]!,
             frame[1]!,
             frame[2]!,
             frame[3]!,
             frame[4]!,
-            frame[5]!
+            frame[5]!,
+            trail.width,
+            age
         );
-
-        const age = (spec.ageFrom + (spec.ageTo - spec.ageFrom) * f) * maxAge;
-
-        tube.setKnotColor(i, color.x * 255, color.y * 255, color.z * 255);
-        tube.setKnotThickness(i, trail.width);
-        tube.setKnotAttribute_Scalar(i, TUBE_ATTRIBUTE_ADDRESS_UV_V, f);
-        tube.setKnotAttribute_Scalar(i, TUBE_ATTRIBUTE_ADDRESS_AGE, age);
-        tube.setKnotAlpha(i, (1 - age / maxAge) * color.w);
     }
 
-    trail.setFlag(Trail3DFlags.Built);
+    trail.knots = knots;
 
     return trail;
 }

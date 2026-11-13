@@ -13,12 +13,12 @@
  *
  * Shade offers three indirect-lighting techniques and this port has been using
  * the cheapest of them: `ShadeIndirectLightingMode.IBL`, an environment map,
- * which is a single distant sky sampled identically everywhere. It is why
- * `make_default_environment` exists in `main.ts` -- without one, every surface
- * renders unlit -- and it is why a Q3 corridor is lit by the same "sky" as the
- * courtyard outside it. There is no bounce, no colour bleed, and no darkness:
- * an interior room with the door shut receives exactly as much ambient as an
- * open one.
+ * which is a single distant sky sampled identically everywhere. It is why the
+ * engine turns the scene's procedural sky on when nothing else lights it --
+ * without one, every surface renders unlit; see `main.ts` -- and it is why a
+ * Q3 corridor is lit by the same "sky" as the courtyard outside it. There is
+ * no bounce, no colour bleed, and no darkness: an interior room with the door
+ * shut receives exactly as much ambient as an open one.
  *
  * Brick4 is the other end of that. It is a sparse voxel hierarchy of irradiance
  * probes -- the "sparse volumetric lightmap" -- baked once against the map's own

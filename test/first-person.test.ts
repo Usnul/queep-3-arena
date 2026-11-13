@@ -37,7 +37,6 @@ import { EntityComponentDataset } from '@woosh/meep-engine/src/engine/ecs/Entity
 import { Transform64 } from '@woosh/meep-engine/src/engine/ecs/transform/Transform64.js';
 import { Decal } from '@woosh/meep-engine/src/engine/graphics/ecs/decal/v2/Decal.js';
 import Trail3D from '@woosh/meep-engine/src/engine/graphics/ecs/trail3d/Trail3D.js';
-import { TUBE_ATTRIBUTE_ADDRESS_AGE } from '@woosh/meep-engine/src/engine/graphics/trail/tube/tube_attributes_spec.js';
 import Quaternion from '@woosh/meep-engine/src/core/geom/Quaternion.js';
 import Vector3 from '@woosh/meep-engine/src/core/geom/Vector3.js';
 
@@ -1250,7 +1249,7 @@ describe('a hitscan shot leaves a trail', () => {
     /** A knot's world position, as `[x, y, z]`. */
     function knot(trail: Trail3D, index: number): [number, number, number] {
         const out = [0, 0, 0];
-        trail.tube!.getKnotPosition(out, index);
+        trail.knots!.getPosition(out, index);
         return [out[0]!, out[1]!, out[2]!];
     }
 
@@ -1265,7 +1264,7 @@ describe('a hitscan shot leaves a trail', () => {
      * two-knot trail is a straight one by construction.
      */
     function coreIn(ecd: EntityComponentDataset): TrailRecord {
-        const straight = trailsIn(ecd).filter((t) => t.trail.tube!.getCount() === 2);
+        const straight = trailsIn(ecd).filter((t) => t.trail.knots!.count === 2);
 
         expect(straight.length, 'expected exactly one straight beam').toBe(1);
 
@@ -1274,7 +1273,7 @@ describe('a hitscan shot leaves a trail', () => {
 
     /** The spiral: the trail that is not the straight one. */
     function helixIn(ecd: EntityComponentDataset): TrailRecord {
-        const curved = trailsIn(ecd).filter((t) => t.trail.tube!.getCount() !== 2);
+        const curved = trailsIn(ecd).filter((t) => t.trail.knots!.count !== 2);
 
         expect(curved.length, 'expected exactly one spiral').toBe(1);
 
@@ -1419,9 +1418,10 @@ describe('a hitscan shot leaves a trail', () => {
     }
 
     /*
-     `TubeX` keeps knot rows in a Float32 table, so everything read back out of
-     one carries about seven digits and no more. The tolerances below are sized
-     for that rather than for the arithmetic: a metre of `along` resolves to
+     `TrailKnots` holds the knots as doubles, but the GPU draws them from the
+     f32 copy `Trail3DSystem` uploads, so what is drawn carries about seven
+     digits and no more. The tolerances below are sized for that rather than for
+     the arithmetic: a metre of `along` resolves to
      about two parts in ten million, which is a hundredth of a millimetre and
      four orders of magnitude finer than anything being asserted.
     */
@@ -1431,7 +1431,7 @@ describe('a hitscan shot leaves a trail', () => {
         ecd: EntityComponentDataset
     ): { along: number; offset: [number, number, number] }[] {
         const trail = helixIn(ecd).trail;
-        const count = trail.tube!.getCount();
+        const count = trail.knots!.count;
 
         const out = [];
         for (let i = 0; i < count; i++) {
@@ -1540,7 +1540,7 @@ describe('a hitscan shot leaves a trail', () => {
 
         // The core still draws; every ring Q3 would place is past the wall.
         expect(trailsIn(ecd).length).toBe(1);
-        expect(coreIn(ecd).trail.tube!.getCount()).toBe(2);
+        expect(coreIn(ecd).trail.knots!.count).toBe(2);
     });
 
     /**
@@ -1596,10 +1596,9 @@ describe('a hitscan shot leaves a trail', () => {
             coreIn(ecd).trail.maxAge
         );
 
-        const age = (index: number): number =>
-            trail.tube!.getKnotAttribute_Scalar(index, TUBE_ATTRIBUTE_ADDRESS_AGE);
+        const age = (index: number): number => trail.knots!.getAge(index);
 
-        const last = trail.tube!.getCount() - 1;
+        const last = trail.knots!.count - 1;
 
         // The near ring has 600 ms of life left, whatever the shot's length.
         expect(trail.maxAge - age(0)).toBeCloseTo(0.6, 6);
@@ -1618,14 +1617,15 @@ describe('a hitscan shot leaves a trail', () => {
     */
     it('keeps every ring square to the curve it is wound along', () => {
         const trail = helixIn(railShot()).trail;
-        const tube = trail.tube!;
+        const knots = trail.knots!;
 
-        const normal = [0, 0, 0];
-        const binormal = [0, 0, 0];
+        const frame = [0, 0, 0, 0, 0, 0];
 
-        for (let i = 1; i < tube.getCount() - 1; i++) {
-            tube.getKnotNormal(normal, i);
-            tube.getKnotBinormal(binormal, i);
+        for (let i = 1; i < knots.count - 1; i++) {
+            knots.getFrame(frame, i);
+
+            const normal = frame.slice(0, 3);
+            const binormal = frame.slice(3, 6);
 
             expect(Math.hypot(...normal), `knot ${i} normal`).toBeCloseTo(1, 5);
             expect(Math.hypot(...binormal), `knot ${i} binormal`).toBeCloseTo(1, 5);
@@ -1766,7 +1766,7 @@ describe('a hitscan shot leaves a trail', () => {
             const ecd = newDataset();
             new Effects(ecd).hitscanTrail(weapon, [0, 0, 0], [512, 0, 0]);
             const trail = coreIn(ecd).trail;
-            return trail.tube!.getKnotAttribute_Scalar(index, TUBE_ATTRIBUTE_ADDRESS_AGE);
+            return trail.knots!.getAge(index);
         };
 
         expect(age('WP_MACHINEGUN', 0), 'the bullet source end is born new').toBeGreaterThan(0);

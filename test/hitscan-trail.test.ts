@@ -131,7 +131,7 @@ function beamsIn(ecd: EntityComponentDataset): Trail3D[] {
     const traverse = ecd.traverseEntities.bind(ecd) as unknown as Traverse;
 
     traverse([Trail3D, Transform64], ((trail: Trail3D) => {
-        if (trail.tube!.getCount() === 2) found.push(trail);
+        if (trail.knots!.count === 2) found.push(trail);
     }) as never);
 
     return found;
@@ -146,7 +146,7 @@ function onlyBeam(ecd: EntityComponentDataset): Trail3D {
 /** A knot's world position, as `[x, y, z]`. */
 function knot(trail: Trail3D, index: number): [number, number, number] {
     const out = [0, 0, 0];
-    trail.tube!.getKnotPosition(out, index);
+    trail.knots!.getPosition(out, index);
     return [out[0]!, out[1]!, out[2]!];
 }
 

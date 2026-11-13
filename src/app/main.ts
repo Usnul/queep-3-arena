@@ -12,21 +12,20 @@
 import '../style/main.scss';
 
 import { EngineHarness } from '@woosh/meep-engine/src/engine/EngineHarness.js';
-import { ShadedGeometrySystem3 } from '@woosh/meep-engine/src/engine/graphics3/ShadedGeometrySystem3.js';
-import { LightSystem3 } from '@woosh/meep-engine/src/engine/graphics3/LightSystem3.js';
-import { CameraSystem3 } from '@woosh/meep-engine/src/engine/graphics3/CameraSystem3.js';
-import { DecalSystem3 } from '@woosh/meep-engine/src/engine/graphics3/DecalSystem3.js';
+import { ShadedGeometrySystem } from '@woosh/meep-engine/src/engine/graphics3/ShadedGeometrySystem.js';
+import { LightSystem } from '@woosh/meep-engine/src/engine/graphics3/LightSystem.js';
+import { CameraSystem } from '@woosh/meep-engine/src/engine/graphics3/CameraSystem.js';
+import { DecalSystem } from '@woosh/meep-engine/src/engine/graphics3/DecalSystem.js';
 import { GPUParticleEmitterSystem } from '@woosh/meep-engine/src/engine/graphics3/GPUParticleEmitterSystem.js';
-import { Trail3DSystem3 } from '@woosh/meep-engine/src/engine/graphics3/Trail3DSystem3.js';
+import { Trail3DSystem } from '@woosh/meep-engine/src/engine/graphics3/Trail3DSystem.js';
 import { TransformAttachmentSystem } from '@woosh/meep-engine/src/engine/ecs/transform-attachment/TransformAttachmentSystem.js';
-import { MeshSystem3 } from '@woosh/meep-engine/src/engine/graphics3/MeshSystem3.js';
+import { MeshSystem } from '@woosh/meep-engine/src/engine/graphics3/MeshSystem.js';
 import { MeshSkinSystem } from '@woosh/meep-engine/src/engine/graphics3/MeshSkinSystem.js';
-import { AnimationSystem3 } from '@woosh/meep-engine/src/engine/graphics3/AnimationSystem3.js';
+import { AnimationSystem } from '@woosh/meep-engine/src/engine/graphics3/AnimationSystem.js';
 import { GLTFSceneBundleAssetLoader } from '@woosh/meep-engine/src/engine/asset/loaders/GLTFSceneBundleAssetLoader.js';
 import { GameAssetType } from '@woosh/meep-engine/src/engine/asset/GameAssetType.js';
 import { load_model_scene_bundle } from '@woosh/meep-engine/src/engine/asset/load_model_scene_bundle.js';
 import { ImageBitmapAssetLoader } from '@woosh/meep-engine/src/engine/asset/loaders/image/ImageBitmapAssetLoader.js';
-import { make_default_environment } from '@woosh/meep-engine/src/engine/graphics3/make_default_environment.js';
 import { Camera } from '@woosh/meep-engine/src/engine/graphics/ecs/camera/Camera.js';
 import { Transform64 } from '@woosh/meep-engine/src/engine/ecs/transform/Transform64.js';
 import Entity from '@woosh/meep-engine/src/engine/ecs/Entity.js';
@@ -65,8 +64,8 @@ import type { GraphicsEngine } from '@woosh/meep-engine/src/engine/graphics3/Gra
 import type { Scene } from '@woosh/meep-engine/src/shade/renderer/scene/Scene.js';
 import type { EntityComponentDataset } from '@woosh/meep-engine/src/engine/ecs/EntityComponentDataset.js';
 import { VolumetricLightMap } from '@woosh/meep-engine/src/engine/graphics3/VolumetricLightMap.js';
-import { VolumetricLightMapSystem3 } from '@woosh/meep-engine/src/engine/graphics3/VolumetricLightMapSystem3.js';
-import { ParticipatingMediaSystem3 } from '@woosh/meep-engine/src/engine/graphics3/ParticipatingMediaSystem3.js';
+import { VolumetricLightMapSystem } from '@woosh/meep-engine/src/engine/graphics3/VolumetricLightMapSystem.js';
+import { ParticipatingMediaSystem } from '@woosh/meep-engine/src/engine/graphics3/ParticipatingMediaSystem.js';
 import { ShadeIndirectLightingMode } from '@woosh/meep-engine/src/shade/renderer/ShadeIndirectLightingMode.js';
 import {
     attachVolumetricLightMap,
@@ -361,15 +360,15 @@ async function main(): Promise<void> {
     // system registered with a different Scene renders into nothing, silently.
     const scene = EngineHarness.shadeScene(engine);
 
-    await em.addSystem(new ShadedGeometrySystem3(graphics, scene));
-    await em.addSystem(new LightSystem3(graphics, scene));
+    await em.addSystem(new ShadedGeometrySystem(graphics, scene));
+    await em.addSystem(new LightSystem(graphics, scene));
     /*
      The scene's baked indirect lighting, if the map has any. One buffer for the
      whole scene rather than a thing per entity, so the system is a claim on it:
      it uploads whichever `VolumetricLightMap` linked first and re-uploads after
      a device restart. See `VolumetricLight.ts`.
     */
-    await em.addSystem(new VolumetricLightMapSystem3(graphics, scene));
+    await em.addSystem(new VolumetricLightMapSystem(graphics, scene));
     /*
      The air, which in this port is one box covering the map -- see
      `Atmosphere.ts`. Unlike the lightmap above there is nothing to switch on
@@ -378,9 +377,9 @@ async function main(): Promise<void> {
      whole of it. Registered unconditionally even under `?fog=off`, because a
      system with nothing linked to it costs a poll over an empty map.
     */
-    await em.addSystem(new ParticipatingMediaSystem3(graphics, scene));
-    await em.addSystem(new CameraSystem3(graphics));
-    await em.addSystem(new DecalSystem3(graphics, engine.assetManager));
+    await em.addSystem(new ParticipatingMediaSystem(graphics, scene));
+    await em.addSystem(new CameraSystem(graphics));
+    await em.addSystem(new DecalSystem(graphics, engine.assetManager));
     const gpuParticles = new GPUParticleEmitterSystem(graphics, scene, engine.assetManager);
     await em.addSystem(gpuParticles);
     Effects.pinAtlasTextures(ecd);
@@ -402,15 +401,17 @@ async function main(): Promise<void> {
     /*
      Shot trails, which in this port is the line a hitscan weapon leaves between
      the barrel and what it hit. `Trail3D` is a tube of knots that age out, and
-     `make_gradient_stroke` seeds the whole tube at birth rather than dragging a
-     head behind an entity -- a beam has no travel to lay itself down with. See
-     `Effects.hitscanTrail`.
+     `make_gradient_stroke` lays the whole tube down at birth rather than
+     dragging a head behind an entity -- a beam has no travel to lay itself down
+     with. See `Effects.hitscanTrail`.
 
-     This system is self-contained: it registers its own render extension in
-     `startup` and draws on Shade's dynamic-geometry path, the same one the
-     particles take.
+     This system is self-contained: in `startup` it registers its own render
+     extension, which ages the knots on the GPU, and a transparency channel,
+     which extrudes the tubes in the vertex stage and draws them inside the
+     transparency pipeline with the particles. It takes the scene its entities
+     are in, as the mesh and particle systems do.
     */
-    await em.addSystem(new Trail3DSystem3(graphics));
+    await em.addSystem(new Trail3DSystem(graphics, scene));
 
     /*
      The spatial hierarchy, and the missile models are what want it.
@@ -434,9 +435,9 @@ async function main(): Promise<void> {
      - the glTF loader, because nothing registers it for you. `AssetManager`
        ships with no model loader at all and `load_model_scene_bundle` asserts
        on the type rather than falling back, so the failure is at least loud.
-     - `MeshSystem3`, which owns `SGMesh` and puts models into the same Shade
+     - `MeshSystem`, which owns `SGMesh` and puts models into the same Shade
        scene the harness draws (hence `EngineHarness.shadeScene`, not a new one).
-     - `AnimationSystem3`, which needs the mesh system by reference: a clip
+     - `AnimationSystem`, which needs the mesh system by reference: a clip
        nobody registered cannot be driven, and registration happens when the
        instance is built.
     */
@@ -456,12 +457,12 @@ async function main(): Promise<void> {
         new ImageBitmapAssetLoader()
     );
 
-    const meshes = new MeshSystem3(graphics, scene, (url: string) =>
+    const meshes = new MeshSystem(graphics, scene, (url: string) =>
         load_model_scene_bundle(engine.assetManager, url)
     );
     await em.addSystem(meshes);
     await em.addSystem(new MeshSkinSystem(graphics, scene));
-    await em.addSystem(new AnimationSystem3(graphics, scene));
+    await em.addSystem(new AnimationSystem(graphics, scene));
 
     /*
      Render-rate blending of a fixed-step simulation, which is the other half of
@@ -471,7 +472,7 @@ async function main(): Promise<void> {
      class -- but `PhysicsSystem` is already a complete producer for it, so
      wiring one log is all a physics body needs to render smoothly.
 
-     It cannot help the *camera*. `CameraSystem3` references two components to
+     It cannot help the *camera*. `CameraSystem` references two components to
      this system's one, scores higher in `updateExecutionOrder`, and therefore
      copies the camera entity onto Shade's camera before this has blended
      anything. Measured rather than assumed -- see `test/fixed-step.test.ts` --
@@ -503,11 +504,14 @@ async function main(): Promise<void> {
     }
 
     /*
-     Shade assumes global illumination: with no environment map every surface
+     Shade assumes global illumination: with no environment every surface
      renders unlit, and "my geometry is black" reads as a material problem rather
-     than a missing environment. See REPORT.md ergonomics.
+     than a missing environment. See REPORT.md ergonomics. Nothing is set here
+     because the engine supplies one: `LightSystem` hands the graphics engine the
+     scene, and a scene with no environment map gets its procedural sky
+     (`scene.atmosphere`) turned on, whose skylight is the environment IBL lights
+     with.
     */
-    graphics.set_environment_map(make_default_environment());
 
     /*
      `addFpsCounter` returns nothing, so the panel it adds cannot be turned off
@@ -589,7 +593,7 @@ async function main(): Promise<void> {
     /*
      Lights are spheres in Shade and points in the ECS, and the component has no
      field for the difference (GAP-030). `loadMap` has just built the entities
-     `LightSystem3` mirrors, so this is the first moment Shade's own lights
+     `LightSystem` mirrors, so this is the first moment Shade's own lights
      exist to be sized. See `applyLightVolumes`.
     */
     const volumes = applyLightVolumes(scene.lights, loaded.bundle.lights, loaded.bundle.sun);
@@ -602,7 +606,7 @@ async function main(): Promise<void> {
 
     /*
      ...and whether they cast, which unlike the size is written on the component
-     rather than on Shade's light -- `LightSystem3` follows `castShadow` and
+     rather than on Shade's light -- `LightSystem` follows `castShadow` and
      would overwrite anything written the other way. See `Shadows`.
     */
     shadows.followAll(loaded.lights, 'world');
@@ -617,7 +621,7 @@ async function main(): Promise<void> {
      that makes the buffer worth uploading.
 
      Both halves are needed and neither implies the other:
-     `VolumetricLightMapSystem3` uploads whatever component is attached whether
+     `VolumetricLightMapSystem` uploads whatever component is attached whether
      or not anything reads it, and Brick4 mode reads the buffer whether or not
      anything filled it -- which is a black level rather than an unlit one. So
      the mode follows the map, and `?gi=ibl` opts back out for comparison.
@@ -706,7 +710,7 @@ async function main(): Promise<void> {
             '[queep] no light was given a volume: every one of them is still a point source. ' +
             `${volumes.unmatched} lights in the scene stood at no bundle position and ` +
             `${volumes.unclaimed} bundle lights had no light standing at them, so either ` +
-            'LightSystem3 has not linked them yet or the two have stopped agreeing about where ' +
+            'LightSystem has not linked them yet or the two have stopped agreeing about where ' +
             'they are.'
         );
     }
@@ -870,7 +874,7 @@ async function main(): Promise<void> {
      view and a render scale are exactly what that inspection wants to change.
 
      `camera` and not `graphics.camera.camera` this time -- unlike the view
-     weapon (D-081), this writes a value that `CameraSystem3` copies forward
+     weapon (D-081), this writes a value that `CameraSystem` copies forward
      rather than reads a pose it has already copied.
 
      Three pages, in the order a player wants them rather than the order they
@@ -1656,7 +1660,7 @@ async function main(): Promise<void> {
          declare no components and therefore tie at zero in the engine's
          execution-order scoring, where a stable sort keeps the order they were
          added in. Presentation on `update`, after every engine system that
-         references a component -- which is what puts `CameraSystem3` ahead of
+         references a component -- which is what puts `CameraSystem` ahead of
          the pass that reads the camera it just wrote.
         */
         const pickups = new PickupSystem({ items, itemsView, player, audio });
@@ -1704,7 +1708,7 @@ async function main(): Promise<void> {
          The camera, and the one system here that asks the scheduler for a
          position rather than taking the one component-less systems are given.
          It declares `Transform64` for write so that it sorts ahead of
-         `CameraSystem3`, which only reads it -- see `ViewSystem` for why the
+         `CameraSystem`, which only reads it -- see `ViewSystem` for why the
          camera has to be written at render rate at all, and
          `test/interpolation.test.ts` for the case that holds the order.
         */
@@ -2183,7 +2187,7 @@ function firstGesture(element: HTMLElement, action: () => void): void {
  * the end and all three matter:
  *
  *  - the bytes go to the dev server, which is the point of the exercise;
- *  - the component is attached, so `VolumetricLightMapSystem3` uploads it and
+ *  - the component is attached, so `VolumetricLightMapSystem` uploads it and
  *    the scene lights up without a reload -- which is also the only way to see
  *    that the bake produced something rather than nothing;
  *  - the renderer is put into Brick4 mode, for the same reason.
@@ -2242,7 +2246,7 @@ async function runLightMapBake(
 
         /*
          Assign into the component already on the scene rather than attaching a
-         second one. `VolumetricLightMapSystem3` wires whichever linked *first*
+         second one. `VolumetricLightMapSystem` wires whichever linked *first*
          and silently ignores the rest -- a re-bake that added its own would
          write the file and leave the level lit by the map it just replaced,
          which is the one outcome that looks like the bake did nothing.
