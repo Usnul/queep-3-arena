@@ -124,7 +124,7 @@ function hasVolume(light: BundleLight): boolean {
     return Number.isFinite(light.sourceRadius) && light.sourceRadius > 0;
 }
 
-function volumeOf(light: BundleLight): number {
+export function volumeOf(light: BundleLight): number {
     return hasVolume(light) ? light.sourceRadius : FALLBACK_SOURCE_RADIUS;
 }
 

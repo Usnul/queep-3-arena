@@ -508,7 +508,7 @@
       "note": "**Corrected during the phase 6 audit**: this was filed as a gap and is not one. Q3 needs `R_LightForPoint` because its models sit *outside* the lighting solution -- the world is lightmapped, so a moving model has to sample a separate lightgrid to be lit at all. meep has one lighting solution and characters, items and level geometry are all in it, so the call has no counterpart because the problem it solves does not exist. The gap it used to point at (GAP-006, baked lightmaps cannot be imported) is real and belongs to `trap_R_LoadWorldMap`.",
       "evidence": [
         "src/client/map/loadMap.ts::LightType.POINT",
-        "src/app/main.ts::LightSystem3"
+        "src/app/main.ts::LightSystem"
       ]
     },
     "trap_R_RemapShader": {

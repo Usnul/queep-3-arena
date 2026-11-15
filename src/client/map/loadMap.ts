@@ -17,6 +17,8 @@
  */
 
 import Entity from '@woosh/meep-engine/src/engine/ecs/Entity.js';
+import Quaternion from '@woosh/meep-engine/src/core/geom/Quaternion.js';
+import Vector3 from '@woosh/meep-engine/src/core/geom/Vector3.js';
 import { Transform64 } from '@woosh/meep-engine/src/engine/ecs/transform/Transform64.js';
 import { ShadedGeometry } from '@woosh/meep-engine/src/engine/graphics/ecs/mesh-v2/ShadedGeometry.js';
 import { ShadedGeometryFlags } from '@woosh/meep-engine/src/engine/graphics/ecs/mesh-v2/ShadedGeometryFlags.js';
@@ -27,6 +29,7 @@ import { meshlet_geometry_build_from_geometry } from '@woosh/meep-engine/src/sha
 
 import type { SceneBundle } from './SceneBundle.ts';
 import { buildMaterials, buildGeometry } from './bundle.ts';
+import { SUN_ANGULAR_RADIUS, volumeOf } from './lightVolume.ts';
 
 /** One drawn mesh of a moving submodel: the pose, and the entity carrying it. */
 export interface PlacedMesh {
@@ -182,11 +185,12 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
         light.intensity.set(l.lumens / (4 * Math.PI));
         light.distance.set(l.radius);
         /*
-         `l.sourceRadius` -- how big the emitter is, as against how far it
-         reaches -- cannot be set here: the component has no field for it and
-         Shade's own light is private to `LightSystem` (GAP-030). It is applied
-         to the renderer's lights afterwards, by `applyLightVolumes`.
+         Source extent (`Light.radius`, added for GAP-030). Setting it on the
+         ECS component ensures `LightSystem`'s `refresh` preserves the sphere
+         radius whenever `Shadows` flips `castShadow`; `applyLightVolumes`
+         still checks and counts the mirrored `Scene.lights` collection.
         */
+        light.radius.set(volumeOf(l));
         /*
          Shadow-casting point lights are the expensive kind and a Q3 arena has
          dozens; the static shadowing q3map2 baked is already in the lightmaps.
@@ -218,6 +222,7 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
             bundle.sun.color[2] ?? 1
         );
         sun.intensity.set(bundle.sun.intensity);
+        sun.radius.set(SUN_ANGULAR_RADIUS);
         /*
          The one light that cast before there was a setting, and the reason an
          arena reads as lit at all. `Shadows` may still switch it off, which is
@@ -226,9 +231,27 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
         sun.castShadow.set(true);
 
         const transform = new Transform64();
-        // A directional light is oriented by its transform; position is only used
-        // to keep it inside the world bounds for shadow fitting.
+        /*
+         A directional light shines along its transform's forward (+Z): shadow
+         cascade fitting, `resolve_atmosphere_sun`, and per-frame Hillaire
+         atmospheric transmittance (`shader_refresh_light_poses`) all read that
+         axis. An unoriented transform points at the horizon, where 35 air
+         masses extinguish the sun.
+        */
+        const dx = bundle.sun.direction[0] ?? 0;
+        const dy = bundle.sun.direction[1] ?? -1;
+        const dz = bundle.sun.direction[2] ?? 0;
+        const lenSq = dx * dx + dy * dy + dz * dz;
+        const direction = Number.isFinite(lenSq) && lenSq > 1e-12
+            ? new Vector3(dx, dy, dz).normalize()
+            : new Vector3(0, -1, 0);
+        const rotation = new Quaternion();
+        rotation.fromUnitVectors(Vector3.forward, direction);
+        rotation.normalize();
+
         transform.setTranslation(0, 2048, 0);
+        transform.setRotation(rotation.x, rotation.y, rotation.z, rotation.w);
+        transform.updateMatrix();
 
         const builder = new Entity();
         builder.add(transform).add(sun).build(ecd);

@@ -11,7 +11,7 @@
  *
  * ---
  *
- * Shade offers three indirect-lighting techniques and this port has been using
+ * Shade offers four indirect-lighting techniques and this port has been using
  * the cheapest of them: `ShadeIndirectLightingMode.IBL`, an environment map,
  * which is a single distant sky sampled identically everywhere. It is why the
  * engine turns the scene's procedural sky on when nothing else lights it --
