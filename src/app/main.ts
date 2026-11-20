@@ -54,12 +54,12 @@ import { buildWaypoints, linkMapPortals } from '../game/Waypoints.ts';
 import { spawnPoints } from '../game/Spawns.ts';
 import { AudioEmitterSystem } from '@woosh/meep-engine/src/engine/sound/ecs/audio/AudioEmitterSystem.js';
 import SoundListener from '@woosh/meep-engine/src/engine/sound/ecs/SoundListener.js';
-import type { EngineConfiguration } from '@woosh/meep-engine/src/engine/EngineConfiguration.js';
-import type SoundEngine from '@woosh/meep-engine/src/engine/sound/SoundEngine.js';
-import { SopraDefaultBus } from '@woosh/meep-engine/src/engine/sound/sopra/SopraEngine.js';
+import { SopraDefaultBus, SopraEngine } from '@woosh/meep-engine/src/engine/sound/sopra/SopraEngine.js';
+import { BusDefinition } from '@woosh/meep-engine/src/engine/sound/sopra/definition/BusDefinition.js';
+import { AcousticReverbEffect } from '@woosh/meep-engine/src/engine/sound/sopra/definition/effect/AcousticReverbEffect.js';
 import { configureAcousticSimulation } from '@woosh/meep-engine/src/engine/sound/simulation/configureAcousticSimulation.js';
-import { ProbeReverbRenderer } from '@woosh/meep-engine/src/engine/sound/simulation/render/ProbeReverbRenderer.js';
-import { attachProbeField, loadProbeField } from '../client/Acoustics.ts';
+import { GPUAcousticSystem } from '@woosh/meep-engine/src/engine/graphics3/GPUAcousticSystem.js';
+import { addAcousticBody } from '../client/Acoustics.ts';
 import type { GraphicsEngine } from '@woosh/meep-engine/src/engine/graphics3/GraphicsEngine.js';
 import type { Scene } from '@woosh/meep-engine/src/shade/renderer/scene/Scene.js';
 import type { EntityComponentDataset } from '@woosh/meep-engine/src/engine/ecs/EntityComponentDataset.js';
@@ -138,17 +138,6 @@ import {
     WorldEffectSystem,
     interpolatedPose,
 } from './systems.ts';
-
-/**
- * How loud the room is, as a linear gain on the reverb send.
- *
- * Roughly -9 dB. Q3's own sound was dry -- it had no reverberation of any kind
- * -- so there is no original to match and this is set to be heard rather than
- * noticed: enough that a hall reads as a hall and a corridor does not, not
- * enough to put the arena underwater. It multiplies whatever the probe field
- * measured, so it scales the whole map at once.
- */
-const REVERB_SEND = 0.35;
 
 /**
  * The version of meep this was built against, injected by `vite.config.ts`.
@@ -493,14 +482,13 @@ async function main(): Promise<void> {
     */
     const sound = engine.sound;
     let emitters: AudioEmitterSystem | null = null;
-    let reverb: ProbeReverbRenderer | null = null;
 
     if (sound !== null) {
         emitters = new AudioEmitterSystem(engine.assetManager, sound, { budget: LOOP_BUDGET });
         await em.addSystem(emitters);
 
         // And what the level does to those sounds. See `configureAcoustics`.
-        reverb = await configureAcoustics(em, sound, emitters);
+        await configureAcoustics(em, graphics, scene, emitters);
     }
 
     /*
@@ -559,35 +547,27 @@ async function main(): Promise<void> {
     const mapName = requestedMap();
     const baseUrl = `/assets/built/${mapName}`;
 
-    const [loaded, clipMap, models, audio, probes, lightMap] = await Promise.all([
+    const [loaded, clipMap, models, audio, lightMap] = await Promise.all([
         loadMap(ecd, baseUrl),
         loadClipMap(baseUrl, mapName),
         loadModels('/assets/built/models'),
         AudioBank.load('/assets/built/sound', ecd, emitters),
-        // Null on a checkout that has not run `node tools/bake-audio.ts`.
-        reverb === null ? Promise.resolve(null) : loadProbeField(baseUrl),
-        // ...and the same for the volumetric lightmap, which `?bake=lightmap` writes.
+        // Null on a checkout that has not run `?bake=lightmap` for this map.
         loadVolumetricLightMap(baseUrl),
     ]);
 
     /*
-     The map's reverberation, as measured offline. Two consumers, because the
-     one component answers two questions: `AcousticProbeFieldSystem` picks it up
-     off the entity and hands it to the simulator, and the renderer is given it
-     directly because nothing in the engine wires those two together -- the
-     simulator would use the field for corner-leak pathing, which is off, while
-     the reverb is the part this port actually baked for.
+     What the map's surfaces are made of, for the GPU acoustics. They trace the
+     drawn meshes, so the bodies go on the meshes `loadMap` has just built; a
+     no-op when no acoustic system is registered. See `Acoustics.ts`.
     */
-    if (probes !== null && reverb !== null) {
-        attachProbeField(ecd, probes);
-        reverb.setProbeField(probes);
+    let acousticMeshes = 0;
+    for (const entity of loaded.meshEntities) {
+        if (addAcousticBody(ecd, entity)) acousticMeshes += 1;
+    }
 
-        console.log(`[queep] acoustics: ${probes.size} baked probes`);
-    } else if (reverb !== null) {
-        console.log(
-            `[queep] acoustics: occlusion only -- ${mapName} has no baked probe field. ` +
-            `Run \`node tools/bake-audio.ts ${mapName}\` for reverberation.`
-        );
+    if (emitters !== null) {
+        console.log(`[queep] acoustics: GPU-traced, ${acousticMeshes} map meshes carry Q3_SURFACE`);
     }
 
     /*
@@ -1037,13 +1017,7 @@ async function main(): Promise<void> {
                 (physicsWorld.stats.patchHoles > 0
                     ? `\n  WARNING: ${physicsWorld.stats.patchHoles} patch cells produced ` +
                       'no facet -- curved surfaces have holes, see D-125'
-                    : '') +
-                /*
-                 Zero means no acoustic system asked for them, which is the only
-                 way to tell "the simulation is off" from "it is on and every
-                 sound is unobstructed" from outside. See `addAcousticBody`.
-                */
-                `\n  ${physicsWorld.stats.occluders} of those occlude sound`
+                    : '')
             );
         }
 
@@ -2289,97 +2263,84 @@ async function runLightMapBake(
  * Turn on the acoustic simulation: what the level does to a sound between where
  * it is made and where it is heard.
  *
- * Three things arrive with this, and the third is the one the bake exists for.
+ * Since meep 3.75 all of it is traced on the GPU, live, through the scene's
+ * brick clipmap -- the voxelised world the probe clipmap GI also traces, built
+ * from the drawn meshes. Nothing is baked. Three things arrive with this.
  *
- * **Occlusion.** `AcousticSimulationSystem` reads every `AcousticBody +
- * Collider + Transform64` into a BVH and raycasts it per live voice, so a wall
- * between a rocket and the player muffles it. The bodies are the brush bodies
- * `PhysicsWorld` already builds -- see `Acoustics.ts` -- so this costs one
- * component each rather than a second copy of the level, and a door that closes
- * closes acoustically because the system follows a transform.
+ * **Occlusion and transmission.** `GPUAcousticSystem` marches each heard
+ * acoustic source's direct path as a cone through the bricks, so a wall
+ * between a rocket and the player muffles it by the wall's transmission per
+ * band. The walls are the map's meshes, each carrying `Q3_SURFACE` -- see
+ * `Acoustics.ts` -- and its non-zero transmission is what keeps an enemy behind
+ * a wall audible: muffled rather than silenced. Q3 itself modelled no
+ * occlusion at all, and hearing an enemy through a wall is a channel this port
+ * should not quietly close.
  *
- * **Medium.** `AcousticVolumeSystem` is registered too and does nothing until
- * something authors an `AcousticVolume`; the simulator's default air still
- * tilts a distant source's top end off, which is the half of it that matters
- * here.
+ * **Medium.** `AcousticVolumeSystem` is registered by
+ * `configureAcousticSimulation` and does nothing until something authors an
+ * `AcousticVolume`; the simulator's default air still tilts a distant source's
+ * top end off, which is the half of it that matters here.
  *
- * **Reverberation.** `ProbeReverbRenderer` reads the nearest baked probe's
- * per-band RT60 at the listener and crossfades a convolver pair as the player
- * moves between rooms. The probes come from `tools/bake-audio.ts`; without them
- * this is the one part that stays silent, which is why the field is loaded and
- * logged separately rather than folded in here.
- *
- * **Corner-leak pathing is deliberately off.** It is `AcousticSimulator.pathing`,
- * it is off by default, and turning it on needs the probe *visibility graph*,
- * which meep does not serialize -- it is a function of the geometry rather than
- * of the probes, so re-deriving it at load costs what the whole bake costs. The
- * thing it buys, a sound still reaching you round a corner, is bought here by
- * `Q3_SURFACE`'s non-zero transmission instead: a wall muffles rather
- * than silences. Q3 itself modelled no occlusion at all, and hearing an enemy
- * through a wall is a channel this port should not quietly close.
- *
- * @returns the reverb renderer, which is what a loaded probe field is given to.
+ * **Reverberation.** One probe at the listener casts its rays each frame and
+ * measures the room it stands in; an `AcousticReverbEffect` on sopra's master
+ * bus plays it. Its level, decay and lean are the simulation's -- there is no
+ * send level to author, which is why the old `REVERB_SEND` is gone.
  */
 async function configureAcoustics(
     em: { addSystem(system: unknown): Promise<unknown> },
-    sound: SoundEngine,
+    graphics: GraphicsEngine,
+    scene: Scene,
     emitters: AudioEmitterSystem
-): Promise<ProbeReverbRenderer> {
-    const reverb = new ProbeReverbRenderer(sound.context, sound.destination);
-
+): Promise<void> {
     /*
-     How much of the room is heard. The renderer crossfades its own wet gain
-     between silent and *unity* as the listener moves between probes, so without
-     a send level in front of it a reverberant hall arrives at full wet and
-     drowns the dry signal it is supposed to sit behind. One gain node is the
-     whole of the control, and this is the number to turn.
-    */
-    const send = sound.context.createGain();
-    send.gain.value = REVERB_SEND;
-    send.connect(reverb.input);
+     Where the reverberation is heard. An acoustic instance sends to the
+     nearest bus at or above its own that carries an `AcousticReverbEffect`, so
+     one on master covers both buses the world's sounds go to -- `AudioBank`
+     routes one-shots to effects and looping speakers to ambient -- and the
+     background track, which is not acoustic, passes through it untouched.
 
-    /*
-     What gets a send. `getOutput` taps a *copy* of a bus post-fader, so the dry
-     path to the destination is untouched.
-
-     Effects and ambient, not master. Those are the two buses the world's sounds
-     go to -- `AudioBank` routes one-shots to the first and looping speakers to
-     the second -- and master would also fold in the background track, which is
-     a recording rather than something happening in the room. `S_StartLocalSound`
-     rides the effects bus as well and is 2D, so pickups take a little of the
-     room with them; that is the cost of not giving them a fourth bus, and it is
-     small next to a reverberant music track.
+     `setBuses` rebuilds the graph, so this runs before anything has taken a
+     reference to `sopra.busGraph`: the audio page is handed it much later.
     */
-    const buses = emitters.sopra.busGraph;
-    buses.getOutput(SopraDefaultBus.Effects).connect(send);
-    buses.getOutput(SopraDefaultBus.Ambient).connect(send);
+    const buses = SopraEngine.defaultBuses().map((definition) =>
+        definition.id === SopraDefaultBus.Master
+            ? BusDefinition.from(definition.id, {
+                  parentId: definition.parentId,
+                  gainDb: definition.gainDb,
+                  effects: [...definition.effects, new AcousticReverbEffect()],
+                  sends: definition.sends,
+              })
+            : definition
+    );
+
+    emitters.sopra.setBuses(buses, { keepVolumes: true });
 
     /*
      `configureAcousticSimulation` is the engine's own seam and is used rather
-     than the three systems it registers, so that a fourth arriving in a later
-     release arrives without this file being edited. It wants an
-     `EngineConfiguration`, which this application does not have -- systems are
-     registered on the `EntityManager` directly -- so it is handed a collector
-     with the one method it calls.
+     than the system it registers, so that one arriving in a later release
+     arrives without this file being edited. It takes anything with
+     `addManySystems`; systems here are registered on the `EntityManager`
+     directly, so it is handed a collector.
     */
     const collected: unknown[] = [];
-    const collector = {
-        addManySystems(...systems: unknown[]): void {
-            collected.push(...systems);
+    const simulator = configureAcousticSimulation(
+        {
+            addManySystems(...systems: unknown[]): void {
+                collected.push(...systems);
+            },
         },
-    } as unknown as EngineConfiguration;
+        emitters
+    );
 
-    configureAcousticSimulation(collector, emitters, undefined, reverb);
+    collected.push(new GPUAcousticSystem(graphics, scene, simulator));
 
     /*
-     Before any body exists, which is load-bearing for the same reason
+     Before any mesh exists, which is load-bearing for the same reason
      `PhysicsWorld.create` is a factory: both of these observe the dataset, and
      an entity built before its system is registered is never seen. The map's
-     brushes are built much later, in the play branch. See GAP-014.
+     meshes are built later, by `loadMap`. See GAP-014.
     */
     for (const system of collected) await em.addSystem(system);
-
-    return reverb;
 }
 
 async function loadClipMap(baseUrl: string, name: string): Promise<ClipMap> {

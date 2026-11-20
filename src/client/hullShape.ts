@@ -10,14 +10,13 @@
  *
  * ---
  *
- * Its own module rather than a private method, because three things build
- * bodies out of the same brushes and all three have to agree about where those
- * brushes are: `PhysicsWorld` for the browser, `HeadlessPhysics` for the
- * divergence harness, and `Acoustics.buildOccluderScene` for the offline probe
- * bake. It was written out three times before this, which is precisely the
- * arrangement D-036 records the cost of -- a harness that reports healthy
- * numbers for geometry the browser is not running, and a reverberation measured
- * in a room the runtime does not have.
+ * Its own module rather than a private method, because two things build
+ * bodies out of the same brushes and both have to agree about where those
+ * brushes are: `PhysicsWorld` for the browser and `HeadlessPhysics` for the
+ * divergence harness. (A third, the offline acoustic probe bake, went with meep
+ * 3.75; see D-208.) It was written out three times before this, which is
+ * precisely the arrangement D-036 records the cost of -- a harness that reports
+ * healthy numbers for geometry the browser is not running.
  */
 
 import { ConvexHullShape3D } from '@woosh/meep-engine/src/core/geom/3d/shape/ConvexHullShape3D.js';

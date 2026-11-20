@@ -20,8 +20,9 @@
  * about ten minutes and the console said
  * `indirect lighting: brick4, 0.00 MB baked volume` on a map with no bake at
  * all -- Brick4 mode turned on over 418 bytes of HTML, which the GPU would have
- * been asked to traverse as a sparse voxel hierarchy. `loadProbeField` had the
- * same guard, latent only because every built map happened to have been baked.
+ * been asked to traverse as a sparse voxel hierarchy. The acoustic probe
+ * loader (removed with meep 3.75) had the same guard, latent only because every
+ * built map happened to have been baked.
  *
  * The two required loaders (`scene.json`, `collision.bsp`) are not affected in
  * the same way: they parse what comes back, and HTML fails that loudly. It is

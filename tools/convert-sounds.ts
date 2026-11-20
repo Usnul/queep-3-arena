@@ -30,8 +30,7 @@
  * source, sample for sample. A lapped transform does not have to return the
  * length it was given, and most of the failures worth catching here -- the wrong
  * file, a leading delay, a channel dropped -- show up as a signal that no longer
- * correlates with the one that went in. Same reason `bake-audio.ts` reads its
- * own output back rather than trusting a serializer.
+ * correlates with the one that went in.
  *
  * Needs `ffmpeg` on PATH, built with libvorbis. See README's Setup.
  *

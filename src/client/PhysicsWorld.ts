@@ -45,7 +45,6 @@ import { ClipMap, MASK_PLAYERSOLID } from '../q3/cm/ClipMap.ts';
 import { buildHulls, type BrushHull } from '../q3/cm/brushHull.ts';
 import { buildPatchHulls } from '../q3/cm/patchHull.ts';
 import type { TraceResult } from '../q3/cm/trace.ts';
-import { addAcousticBody } from './Acoustics.ts';
 import { hullShape } from './hullShape.ts';
 import { PhysicsTrace } from './PhysicsTrace.ts';
 import { SurfaceMetadata } from './SurfaceMetadata.ts';
@@ -104,14 +103,6 @@ export interface PhysicsWorldStats {
      */
     readonly patchHoles: number;
     readonly bodies: number;
-    /**
-     * How many of those bodies also block sound.
-     *
-     * Zero when nothing registered meep's acoustic systems, which is the only
-     * externally visible difference between "the simulation is off" and "the
-     * simulation is on and hearing nothing" -- see `addAcousticBody`.
-     */
-    readonly occluders: number;
     readonly skipped: number;
     readonly hullMilliseconds: number;
     readonly bodyMilliseconds: number;
@@ -183,7 +174,6 @@ export class PhysicsWorld {
         facets: 0,
         patchHoles: 0,
         bodies: 0,
-        occluders: 0,
         skipped: 0,
         hullMilliseconds: 0,
         bodyMilliseconds: 0,
@@ -197,8 +187,6 @@ export class PhysicsWorld {
      */
     private queries: PhysicsTrace | null = null;
 
-    /** Running count behind `stats.occluders`; `addStaticHull` is the only writer. */
-    private occluders = 0;
 
     /** Kept so `addMover` can build submodel bodies after the initial load. */
     private cm: ClipMap | null = null;
@@ -346,7 +334,6 @@ export class PhysicsWorld {
             facets: patches.hulls.length,
             patchHoles: patches.dropped,
             bodies,
-            occluders: this.occluders,
             skipped: set.skipped,
             hullMilliseconds: set.milliseconds + patches.milliseconds,
             bodyMilliseconds: performance.now() - t0,
@@ -459,9 +446,7 @@ export class PhysicsWorld {
      * The hull is built around its own centroid and the body is placed there
      * rather than left in world space with the body at the origin, for the
      * reason `hullShape` gives. That conversion is a shared module because the
-     * divergence harness and the acoustic bake need the identical solids -- a
-     * reverberation measured against geometry the runtime does not occlude with
-     * is wrong in a way nothing reports.
+     * divergence harness needs the identical solids.
      */
     private addStaticHull(
         ecd: EcsDataset,
@@ -510,17 +495,6 @@ export class PhysicsWorld {
             */
             .add(SurfaceMetadata.from(hull))
             .build(ecd);
-
-        /*
-         And the same body is what sound is occluded by, if it is the kind of
-         brush that blocks any. `AcousticSimulationSystem` links the triple
-         `AcousticBody + Collider + Transform64`, so this is not a second copy of
-         the level -- it is one more component on the body that already exists,
-         and it costs nothing at all when the acoustic systems are not
-         registered. A mover gets one too: the system follows a transform, so a
-         door that closes closes acoustically. See `Acoustics.ts`.
-        */
-        if (addAcousticBody(ecd, builder.id, hull.contents)) this.occluders += 1;
 
         /*
          Remember which brush this body came from, so the contact-plane rule can

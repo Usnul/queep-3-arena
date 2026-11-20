@@ -1240,13 +1240,13 @@ describe('the audio page', () => {
     });
 
     /*
-     Master is the `SoundEngine`'s gain node and not sopra's `master` bus, and
-     the difference is audible rather than academic: `ProbeReverbRenderer` mixes
-     its wet return into `sound.destination`, below the bus tree, so a master
-     fader on the bus would take the dry signal to zero and leave the
-     reverberation of it at full level.
+     Master is the `SoundEngine`'s gain node and not sopra's `master` bus: that
+     node is downstream of the whole bus tree and of anything else mixed into
+     `sound.destination`, so it is the one fader that silences everything
+     wherever an effect's return happens to land. See the header of
+     `src/client/ui/audio.ts`.
     */
-    it('writes master below the bus tree, where the reverb return also lands', () => {
+    it('writes master below the bus tree, downstream of every bus and effect', () => {
         const buses = fakeBuses();
         const master = { volume: 1 };
 
@@ -1256,8 +1256,7 @@ describe('the audio page', () => {
         expect(settings.set('volume-master', 0)).toBe(true);
         expect(master.volume).toBe(0);
 
-        // The bus is untouched. If this ever fails, the wet tail of every sound
-        // survives a master fader set to silence.
+        // The bus is untouched: the master fader is the engine's node.
         expect(buses.levels['master']).toBe(1);
     });
 

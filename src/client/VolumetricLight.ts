@@ -146,8 +146,8 @@ type EcsDataset = import('@woosh/meep-engine/src/engine/ecs/EntityComponentDatas
 /**
  * Load a map's baked volumetric lightmap, or null if it has none.
  *
- * A missing file is not an error, for the same reason a missing probe field is
- * not: the bake is a separate step over an asset tree, and a checkout that has
+ * A missing file is not an error: the bake is a separate step over an asset
+ * tree, and a checkout that has
  * not run it should render on the environment map rather than fail to start.
  * The caller says which of the two happened, and only turns Brick4 on when
  * there is something for it to read.

@@ -1,5 +1,5 @@
 /*
- * bake-resolution.test.ts -- the two baked volumes are sampled fine enough to
+ * bake-resolution.test.ts -- the baked lightmap volume is sampled fine enough to
  * tell one place from the place next to it.
  *
  * Copyright (C) 2026 queep-3-arena contributors
@@ -14,15 +14,10 @@
  * A baked volume that is too coarse does not fail. It loads, it is the right
  * size, it lights and it rings -- it just answers with the room next door,
  * everywhere, and there is nothing downstream that can tell that from a level
- * whose rooms really are that alike. Both volumes here had a version of that
- * defect and neither reported it, so the two claims that replaced it are worth
- * holding down.
- *
- * **The acoustic spacing is measured against the player.** `PROBE_SPACING` is
- * the floor on the initial cover *and* the scale of the two thresholds that
- * decide whether a tunnel is measured at all (see its docblock), so it is the
- * one number that says how small a space this port can hear. Half a character
- * is the grade; four metres was two and a quarter characters.
+ * whose rooms really are that alike. The volume here had a version of that
+ * defect and did not report it, so the claim that replaced it is worth holding
+ * down. (The acoustic probe field this file also covered is gone: meep 3.75
+ * traces the acoustics live on the GPU and bakes nothing. See D-208.)
  *
  * **The lightmap's grade is not the constant that looks like it.**
  * `LIGHTMAP_CELL_SIZE` is a stopping rule, and what comes out is the deepest
@@ -34,7 +29,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PROBE_SPACING } from '../src/client/Acoustics.ts';
 import { CHARACTER_HEIGHT } from '../src/client/CharacterBody.ts';
 import { brick4ProbeSpacing } from '../src/client/VolumetricLight.ts';
 
@@ -47,33 +41,9 @@ function node(depth: number, x0: number, side: number, children?: unknown[]): ne
     } as never;
 }
 
-describe('the ruler both bakes are cut against', () => {
+describe('the ruler the bake is cut against', () => {
     it('is the standing player, 56 Q3 units', () => {
         expect(CHARACTER_HEIGHT).toBeCloseTo(1.75, 10);
-    });
-});
-
-describe('acoustic probe spacing', () => {
-    /*
-     "About half a character" rather than "at most half": half of 1.75 m is
-     0.875 and the constant is the round metre, which is 0.57 of a player. The
-     bound is here to catch a slide back toward the four metres this replaced --
-     2.3 characters, and a tunnel measured in the hall outside it -- not to
-     defend the third decimal place of a judgement.
-    */
-    it('is about half a character, so a tunnel is its own room', () => {
-        expect(PROBE_SPACING / CHARACTER_HEIGHT).toBeLessThanOrEqual(0.6);
-    });
-
-    /*
-     The other half of the trade, and the reason this is a range rather than a
-     minimum: the cover's cost is cubic in the reciprocal of this, and the SDF
-     grid it is placed on caps at 256 voxels per axis at `PROBE_SPACING / 2` --
-     which `am_thornish` already touches at one metre. Going finer stops buying
-     resolution on the largest map and starts costing it.
-    */
-    it('is not so fine that the SDF grid stops resolving it', () => {
-        expect(PROBE_SPACING).toBeGreaterThanOrEqual(0.75);
     });
 });
 

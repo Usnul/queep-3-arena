@@ -2102,8 +2102,9 @@ That is an accurate description of a component that cannot be used for its state
 - **Evidence:** `node_modules/@woosh/meep-engine/src/shade/renderer/light/model/Light.js:30-37`, `src/engine/graphics/ecs/light/Light.js:16-58`, `src/engine/graphics3/LightSystem3.js:118-137,199-210`, `src/shade/renderer/shader/chunk/light/io/chunk_light_sphere_distance_attenuation.js`, `src/shade/renderer/shader/chunk/material/chunk_re_direct_physical.js:44-70`, `src/shade/renderer/light/make_sunlight.js:15-20`, `src/client/map/lightVolume.ts`, `src/client/map/loadMap.ts`, `src/client/muzzleFlash.ts`
 
 
-### GAP-031: the baked probe field reaches the simulator and not the renderer that exists to play it
+### GAP-031 (moot since 3.75.0): the baked probe field reaches the simulator and not the renderer that exists to play it
 
+- **Status:** moot at 3.75.0. meep removed the baked acoustics outright -- `AcousticProbeField`'s system, `ProbeReverbRenderer` and the bake -- in favour of `GPUAcousticSystem`, which traces the room live on the GPU. The workaround went with them; see D-208.
 - **Needed:** load a baked `AcousticProbeField` and hear the room it measured.
 - **meep offers:** every part. `AcousticProbeField` is a serializable component, `AcousticProbeFieldSystem` links it, `configureAcousticSimulation` registers that system, and `ProbeReverbRenderer` renders per-band RT60 into a crossfaded convolver pair driven from the listener each frame by `AudioEmitterSystem.update`.
 - **The gap:** the two halves are never introduced. `AcousticProbeFieldSystem.link` calls `simulator.setProbeField(field)` and stops; `ProbeReverbRenderer` has its own `setProbeField` and nothing calls it. So the documented route -- attach the component, pass a `probeReverb` to `configureAcousticSimulation` -- wires the field into the half that only uses it for corner-leak pathing, and leaves the half that plays the reverberation with `#probeField === null`, whose `update` returns immediately. Attaching a field and getting silence is the default outcome, and there is no warning: the renderer is running, connected and correct, over no data.
@@ -2112,8 +2113,9 @@ That is an accurate description of a component that cannot be used for its state
 - **Suggested fix:** have `AcousticProbeFieldSystem` hold the optional renderer and forward to it on link/unlink, the way `configureAcousticSimulation` already forwards the simulator into `AudioEmitterSystem`. It is the same one-object injection, at the one place that already knows a field arrived.
 - **Evidence:** `node_modules/@woosh/meep-engine/src/engine/sound/simulation/ecs/AcousticProbeFieldSystem.js:40-60`, `src/engine/sound/simulation/render/ProbeReverbRenderer.js:157-173`, `src/engine/sound/simulation/configureAcousticSimulation.js:34-48`, `src/app/main.ts`
 
-### GAP-032: the probe reverb has no send level and no impulse-response ceiling, so the honest wiring is full-wet and can allocate 11 MB mid-match
+### GAP-032 (moot since 3.75.0): the probe reverb has no send level and no impulse-response ceiling, so the honest wiring is full-wet and can allocate 11 MB mid-match
 
+- **Status:** moot at 3.75.0, with GAP-031. Its replacement, `AcousticReverbEffect`, is a bus insert whose level is the simulation's and is corrected from a model of what its tail holds, so neither the send gain nor the RT60 clamp has anywhere to go; see D-208.
 - **Needed:** mix a baked room reverberation in behind the dry signal, at a level.
 - **meep offers:** `ProbeReverbRenderer`, documented to be fed by "sources / a sopra bus" sending "a post-fader copy" into its `input`. `SopraEngine.masterBusOutput` exists precisely to be that tap.
 - **The gap, part one:** there is no send level anywhere in the path. The renderer's internal wet gains crossfade between silence and **unity**, so connecting a bus output to `input` as documented puts the whole mix through the convolver at full wet. Every tunable it does expose (`decayPower`, `crossfadeSeconds`, `changeThreshold`, `minDecay`) shapes the IR or the transition; none is "how much".

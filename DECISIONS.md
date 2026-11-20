@@ -11979,3 +11979,55 @@ is the whole message. What replaced it is the registration itself -- the listene
 `TRANSFORM64_EVENT_CHANGE` on one entity, so an announcement under any other name or against any
 other entity does not reach it -- and both mutations above confirm that is a real constraint rather
 than a weakened one.
+
+### D-208: meep 3.75.0 traces the acoustics on the GPU, live, and the baked probe field goes with the CPU occlusion
+
+3.72-3.75 remove the baked acoustics outright: `simulation/probe/` (`bakeProbeField` and the
+visibility bake), `AcousticProbeFieldSystem`, `ProbeReverbRenderer`, and with them the CPU occlusion
+-- `AcousticOccluderIndex`, `AcousticSimulationSystem`, the per-voice BVH raycasts against
+`AcousticBody + Collider + Transform64`. In their place `GPUAcousticSystem` traces the scene's brick
+clipmap -- the voxelised world the probe clipmap GI traces, built from the *drawn meshes* -- with
+one probe at the listener for the room and a cone per heard source for its direct path, and an
+`AcousticReverbEffect` on a sopra bus plays the room. Nothing is baked. `AcousticBody` now names the
+material of its entity's meshes and no longer pairs with a `Collider`.
+
+**What moved in the port.**
+
+- `configureAcoustics` (`src/app/main.ts`) adds `GPUAcousticSystem(graphics, scene, simulator)`
+  with the simulator `configureAcousticSimulation` returns, and rebuilds sopra's default buses with
+  an `AcousticReverbEffect` on `master` -- one insert that the effects and ambient buses both reach,
+  and that the music, which is not acoustic, passes through untouched. `setBuses` runs before the
+  audio page takes its reference to `busGraph`.
+- `Q3_SURFACE` moves from the brush physics bodies to the map's meshes (`loadMap`'s
+  `meshEntities`): what the GPU traces is the drawn geometry, so that is where the material has to
+  sit. `PhysicsWorld` no longer adds acoustic components, and its `occluders` stat is gone.
+- `occludesSound` is gone. It kept `PLAYERCLIP` fences out of the CPU occluder set; the GPU traces
+  only what is drawn, and a clip brush is not drawn, so the question it answered no longer arises.
+  Curved patches, which the old bake left out (D-125's open gap), are now in -- they are drawn.
+- `REVERB_SEND` is gone: the effect's level, decay and lean are the simulation's, corrected from a
+  gain model of its own tail, and it has no parameter to author. The `PROBE_MAX_RT60` clamp went for
+  the same reason -- there is no impulse response synthesised on the main thread to bound.
+- `tools/bake-audio.ts`, its npm script and the six committed `audio-probes.bin` files are deleted.
+  They cannot be produced or read by this engine, and keeping them would be keeping a tool that
+  fails at import. GAP-031 and GAP-032 are marked moot rather than deleted.
+- The audio page still writes master to the `SoundEngine`'s node, not sopra's `master` bus. The
+  reason it gave -- the probe reverb's return joined below the bus tree -- is gone, since the reverb
+  is now on the bus, but the engine's node is still the one fader downstream of everything, so the
+  behaviour is kept and only the rationale changed.
+
+**`tsc` passing proved less than it looked.** A worktree under `.claude/worktrees/` resolves a
+bare `@woosh/meep-engine/...` import by walking up, and the main checkout's `node_modules` is on
+that path. Every import of a file 3.75 deleted -- `ProbeReverbRenderer.js`, `AcousticOccluderIndex.js`,
+the probe field -- type-checked clean against the main checkout's 3.71.1 while this worktree held
+3.75.0; the only error reported was an arity change on a file that still exists. The sweep that
+found them listed every meep path the port imports and checked it exists in the installed package.
+
+**Measured, in the browser on `oa_dm1`.** Boots clean with `AudioEmitterSystem`,
+`AcousticVolumeSystem` and `GPUAcousticSystem` registered, 36 map meshes carrying `Q3_SURFACE`, the
+GPU probes live with the listener at the player and eleven sources traced once bots were firing; no
+console errors over 240 hand-driven frames. A rocket impact 2 m from a fresh spawn, same spawn and
+same bots, three bursts each way from a fresh load: direct window (first 0.4 s) 0.376-0.379 RMS
+with the reverb and 0.336-0.375 dry; the tail window (0.4-1.5 s) 0.074-0.076 against 0.069-0.074.
+So the reverb is there and quiet at that spot -- about half a decibel in the tail -- where the old
+send put a measured room in at -9 dB. Whether that is too little is a tuning question the engine
+answers through `Q3_SURFACE`'s absorption now that it has no send level; it was not tuned here.

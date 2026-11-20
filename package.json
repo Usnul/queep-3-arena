@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Quake III Arena / OpenArena gameplay ported to the meep engine (WebGPU/ECS).",
   "peerDependencies": {
-    "@woosh/meep-engine": "^3.71.1"
+    "@woosh/meep-engine": "^3.75.0"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
@@ -39,7 +39,6 @@
     "convert-models": "node tools/convert-models.ts",
     "convert-characters": "node tools/convert-characters.ts",
     "convert-sounds": "node tools/convert-sounds.ts",
-    "bake-audio": "node tools/bake-audio.ts",
     "assets": "node tools/convert-models.ts && node tools/convert-characters.ts && node tools/convert-sounds.ts",
     "navmesh-probe": "node tools/navmesh-probe.ts",
     "bench-match": "node tools/bench-match.ts",

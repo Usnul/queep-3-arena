@@ -14,15 +14,15 @@
  * gain node* rather than about the control -- because the control is a slider,
  * and the routing is where this can quietly be wrong.
  *
- * **Master is the `SoundEngine`'s gain node, and not sopra's master bus.** Those
- * look interchangeable and are not. `ProbeReverbRenderer` is constructed
- * `new ProbeReverbRenderer(sound.context, sound.destination)`, so its wet return
- * mixes into the engine's destination -- *outside* the sopra bus tree. A master
- * fader on sopra's `master` bus would pull the dry signal down and leave the
- * reverberation of it where it was: turn the volume to zero in a hall and the
- * room would still be audible. The `SoundEngine`'s own gain node is downstream
- * of both and is therefore the only node in the graph that is actually a
- * master. See `configureAcoustics` in `main.ts` for the send that makes this so.
+ * **Master is the `SoundEngine`'s gain node, and not sopra's master bus.** The
+ * `SoundEngine`'s own gain node is downstream of the whole sopra bus tree and
+ * of anything else that mixes into `sound.destination`, so it is the only node
+ * in the graph that is guaranteed to be a master. Before meep 3.75 that was an
+ * audible difference -- the probe reverb's wet return joined below the bus tree,
+ * so a fader on sopra's `master` bus left the room ringing at full level. The
+ * reverb is now an `AcousticReverbEffect` *on* the master bus (see
+ * `configureAcoustics` in `main.ts`), so either node would silence it today; the
+ * engine's node stays because it does not depend on where the next effect lands.
  *
  * **Effects writes two buses.** `AudioBank` routes one-shots to `effects` and
  * looping map speakers to `ambient` (`LOOP_3D`), which is a mixing distinction
@@ -147,8 +147,8 @@ export function audioPage(hosts: AudioPageHosts): SettingsPage {
             apply: (v) => {
                 /*
                  The `SoundEngine`'s node rather than sopra's `master` bus. See
-                 the file header: the reverb return joins the graph below the bus
-                 tree, so the bus is not the last word and this is.
+                 the file header: it is downstream of everything, the bus tree
+                 and its reverb included, so it is the last word.
                 */
                 if (master !== null) master.volume = v;
             },
