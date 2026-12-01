@@ -10,105 +10,25 @@
  *
  * ---
  *
- * Every row here writes something the engine already exposes and the port
- * already owns. That is the whole list, and it was shorter than a graphics menu
- * usually is for a reason worth stating in the file rather than only in the
- * report:
- *
- * `GraphicsEngine3` is a deliberately narrow facade. Its own docblock names what
- * it will not hand out -- `renderer` above all, at a cost it counts in callers --
- * so shadow resolution, anti-aliasing, ambient occlusion, screen-space
- * reflections and the indirect-lighting mode were all properties of a `Renderer`
- * this application could not reach. That is GAP-024, filed when the same wall
- * stopped the lighting half of phase 8, and it is why a graphics menu for a
- * WebGPU engine was a resolution scale and a field of view rather than a quality
- * preset -- and why the field of view was the only row on it that was not about
- * the frame cost at all.
- *
- * **3.6.0 opened it**, by the narrowest door and with a warning on it: a
- * `renderer` getter whose docblock is "Danger zone. Be careful with what you do,
- * with great Renderer comes great responsibility." That is what makes the shadow
- * row and the three feature rows below possible, and it is the same property
- * `main.ts` already uses to put a scene into Brick4 (D-107).
- *
- * What is reachable, and is here:
+ * Every row here writes a setting exposed by `GraphicsEngine` / `Renderer` or
+ * owned by this port:
  *
  *   `dynamic_resolution`   adaptive resolution, its target, and the render scale
  *   `Shadows`              which lights cast, over the renderer's master switch
- *   `renderer`             ambient occlusion, reflections and bloom -- three
- *                          `feature_*` booleans, written straight through
+ *   `renderer`             ambient occlusion (GTAO), screen-space reflections,
+ *                          and bloom -- three `feature_*` booleans
  *
- * **What is not here is not always what is out of reach.** Two rows left this
- * page under their own power. The field of view and the two crosshair rows are
- * on the gameplay page, because a `cg_` cvar with no frame cost and a different
- * right answer per player is not a graphics setting however it was first filed
- * (D-126). Motion blur is gone entirely, switch and strength both, because a
- * Quake player wants the frame they turn onto to be readable and a row nobody
- * should move is worse than no row (D-127); the flag it wrote is the renderer's
- * own `false`, so nothing here has to hold it down.
+ * Quality presets (shadow atlas size, GTAO/SSR internal resolution, bloom mip
+ * count) are controlled internally by Shade rather than exposed as knobs, so
+ * this page presents individual feature toggles instead of Low / Medium / High
+ * labels. Motion blur is intentionally omitted so it stays off at the
+ * renderer's default (`false`).
  *
- * Quality presets are still absent (GAP-024). `GTAO` lives in the private
- * `Renderer.#postprocess`; SSR's trace resolution is a `graph_pass` argument,
- * and bloom intensity and mip count are call arguments too. The renderer picks
- * them. Shadow resolution and atlas size are module-private constants.
- *
- * **Some effect tuning is public.** The renderer owns `MotionBlur`, hands it out
- * through `get motion_blur()`, and the getter's docblock is an instruction --
- * "Configure it via `renderer.motion_blur.*` (currently `strength`); toggle the
- * effect with `feature_motion_blur_enabled`". `dof` has the same shape. So for
- * the effects the engine added most recently the flag and the tuning are
- * deliberately separated and both are public. Meep 3.19.0 also exposes `ssr`,
- * with reprojection and spatial-denoising controls; this page keeps its single
- * reflections toggle. See D-109 for the motion-blur row that demonstrated the
- * pattern and D-127 for why this port does not ship it.
- *
- * This page therefore has the effects and not their presets, which is why those
- * rows are toggles rather than a Low / Medium / High -- that would be three
- * labels over one boolean each, which is a worse control than the boolean.
- *
- * `dynamic_resolution` is the one the engine explicitly invites: "exposed so
- * that it can be turned off or re-targeted -- a measurement that wants a fixed
- * resolution, **or a settings screen that offers the choice**".
- *
- * ---
- *
- * **The render scale is `internal_resolution_scale`, and it is reached through
- * the controller.** That deserves stating plainly, because it is the one thing
- * in this file that is not the front door.
- *
- * `GraphicsEngine3.pixelRatio` looks like the render scale and is not usable as
- * one. Two independent defects: nothing subscribes to its `onChanged`, so
- * writing it resizes nothing until the window happens to move (GAP-027); and
- * `updateSize()` multiplies it into the viewport size and hands the product to
- * `Renderer.resize`, which asserts both arguments are integers. A viewport 969
- * tall at 90% is 872.0999999999999 and throws (BUG-11). It is not a scale that
- * can be set to a scale.
- *
- * What a render-scale setting actually wants is `Renderer.internal_resolution_scale`
- * -- *"Fraction of the output resolution. If this is set to 0.5 for example,
- * internal resolution will be 50% of the output resolution"* -- which floors
- * internally, takes any positive number, and is upscaled back by the renderer's
- * own TAA/NSS rather than by the browser stretching a smaller canvas. The
- * engine's own playground presents exactly this value as a percentage slider
- * labelled "Scale" (`shade/playground/main.js:2637`).
- *
- * An application cannot reach it. `GraphicsEngine3` hands out no renderer, and
- * the only reference to it outside the renderer is the pair of closures the
- * facade assigns into `DynamicResolutionScaling`:
- *
- *     this.#dynamic_resolution.get_scale = () => this.#renderer.internal_resolution_scale;
- *     this.#dynamic_resolution.set_scale = v => { this.#renderer.internal_resolution_scale = v; };
- *
- * Those are public properties on a public object, so calling them is an API
- * call and not a monkey-patch -- but they are the controller's plumbing, and
- * using them as the port's render-scale setter is reaching around a facade that
- * deliberately hides what is behind them. Recorded rather than dressed up: it is
- * the same wall as GAP-024, and the honest fix is a property on the facade.
- *
- * The consequence for the menu is real and is not a workaround: the manual scale
- * and the adaptive controller write the same number, so they are alternatives.
- * Each greys the other's row out, which is how every shipped game presents this
- * pair anyway.
+ * The render scale writes `Renderer.internal_resolution_scale` through
+ * `dynamic_resolution`'s `get_scale` / `set_scale` hooks (rather than
+ * `GraphicsEngine.pixelRatio`, which scales the canvas output instead of
+ * internal upscaled resolution). Manual scale and adaptive resolution control
+ * the same quantity, so each disables the other's row.
  */
 
 import { SHADOW_MODE_DEFAULT, type ShadowMode } from '../Shadows.ts';
@@ -116,23 +36,19 @@ import type { Setting, SettingsPage } from './Settings.ts';
 import type { View } from './meep.ts';
 
 /**
- * The renderer's own feature switches, reached through 3.6.0's getter.
+ * The renderer's post-processing feature switches.
  *
- * Three booleans. Since meep 3.19.0, screen-space reflections work with Brick4
- * as well as IBL, so the page does not need to read the indirect-lighting mode.
+ * Screen-space reflections work independently of the indirect-lighting mode
+ * (`ScreenProbes` or `IBL`), so this page toggles `feature_ssr_enabled`
+ * directly without inspecting `indirect_lighting_mode`.
  *
- * `feature_motion_blur_enabled` is deliberately absent, and its absence is the
- * whole of how motion blur stays off: the field initializer in `Renderer` is
- * `false`, no row writes it, and a flag nothing in the port can name cannot be
- * turned on by a stale key in storage either (D-127).
+ * `feature_motion_blur_enabled` is intentionally omitted so motion blur stays
+ * off at the renderer's default (`false`).
  *
- * `feature_ssao_enabled` is GTAO, and the name is the engine's history rather
- * than a mistake in it -- `PostProcess.ssao` is constructed `new GTAO(graphics)`
- * and what runs is the horizon search and bent-normal integration in
- * `postprocess/gtao/`, not a hemisphere of depth taps.
+ * `feature_ssao_enabled` controls Shade's GTAO pass.
  */
 export interface RendererFeatures {
-    /** GTAO. See above for why the flag is spelled the older way. */
+    /** Controls Shade's GTAO pass. */
     feature_ssao_enabled: boolean;
     feature_ssr_enabled: boolean;
     feature_bloom_enabled: boolean;

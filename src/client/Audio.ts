@@ -86,21 +86,12 @@ const ONE_SHOT_MAX_INSTANCES = 16;
 const LOOP_MAX_INSTANCES = LOOP_BUDGET + 8;
 
 /**
- * How big a sound is, in scene metres, for the acoustic occlusion test.
+ * Source radius in scene metres for GPU acoustic occlusion cone-marching.
  *
- * Not cosmetic, and zero is not the neutral choice. `acoustic_occlusion_solve`
- * shoots its rays at points spread over a sphere this size and calls the
- * blocked fraction the occlusion, so a radius of zero sends every ray to the
- * same point and occlusion becomes **boolean** -- measured, not assumed: a
- * source in the open reads exactly 0 and one behind a wall exactly 1, with
- * nothing in between. A player walking past a doorway would hear the sound
- * switch rather than pass behind an edge.
- *
- * A third of a metre is about a Q3 player's shoulder, and it is the smallest
- * radius that still spreads the ray set enough to ramp: an edge crosses it in
- * roughly 70 ms at Q3's run speed, which the solver's own temporal EMA then
- * smooths further. Larger would ramp longer and start leaking sound around
- * corners it should not reach.
+ * A non-zero radius lets the cone trace ramp smoothly as a source moves behind
+ * a doorway or corner rather than snapping between open and occluded. A third
+ * of a metre approximates a player's shoulder width, wide enough to smooth
+ * doorway transitions without leaking around distant walls.
  */
 const SOURCE_RADIUS = 1 / 3;
 
@@ -475,23 +466,11 @@ export class AudioBank {
             distanceMin,
             distanceMax,
             /*
-             **`interpolate_irradiance_smith`, which is the engine's own bounded
-             inverse-square falloff**, over the pair of distances `falloff.ts`
-             derives for this particular sound. The curve is meep's business and
-             the *range* is the game's: the shape is a physical approximation
-             that already reaches zero at `distanceMax`, which is exactly what
-             `LiveEmitterSet` needs when it cuts a loop that has left range.
-
-             This has been round the houses twice and both detours are worth
-             naming, because the pull each time was to reproduce Q3. D-146 made
-             it `S_SpatializeOrigin`'s straight line on the grounds that the C is
-             linear, and D-148 replaced that with a hand-rolled 1/r and a taper
-             because a straight line does not survive a per-sound range. Neither
-             should have touched the curve at all: this port does not run Q3's
-             mixer, it runs meep's with a baked acoustic field behind it, and
-             Smith is both the more physical answer and the one that composes
-             with the rest of the engine. What actually needed fixing was the
-             range, which is all `falloff.ts` now does. See D-149.
+             `interpolate_irradiance_smith` (meep's bounded inverse-square
+             falloff) over the per-sound `[distanceMin, distanceMax]` range
+             derived by `falloff.ts`. The curve reaches zero at `distanceMax`
+             so `LiveEmitterSet` can cleanly cull out-of-range loops, and
+             composes with the GPU acoustic simulation.
             */
             attenuation: routing.is3D
                 ? buildAttenuationCurve(distanceMin, distanceMax, interpolate_irradiance_smith)

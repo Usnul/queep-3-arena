@@ -381,9 +381,8 @@ const IOR_WATER = 1.333;
  * premultiplies -- `color * coverage` -- so coverage scales everything the
  * surface shows, its emissive included. At transmission 1 a dielectric's
  * coverage *is* its Fresnel term, which is F0 = 0.04 looking straight at it.
- * With screen-space reflections off, that 4% has only the dim ambient probe in
- * a Q3 interior to show. SSR can now be enabled under Brick4 (meep 3.19.0), but
- * it remains off by default, and these panes must stay visible without it.
+ * With screen-space reflections off by default, that 4% has only indirect
+ * lighting to show, so these panes must stay visible without SSR.
  *
  * Shipping transmission 1 made `am_thornish`'s windows disappear outright. So
  * each entry names a transmission that leaves coverage a floor while still

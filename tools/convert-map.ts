@@ -134,16 +134,15 @@ const GRID_MIN_BYTES = 8;
  *
  * - `material.emissive` is added straight into the shading result, so the face
  *   is bright on its own -- `chunk_shade_standard_material_direct.js`;
- * - the brick4 bake traces the loaded scene several bounces deep, and its path
- *   tracer accumulates `shading_material.emissive` at every hit as well as
- *   sampling the scene's lights (`chunk_render_trace_path.js`), so the glowing
- *   face and the point light in front of it both land in the probe -- which
- *   every shading point then samples as its ambient term (D-107).
+ * - ScreenProbes GI gathers bounce lighting from both `material.emissive`
+ *   surfaces (via the surface material voxel caches) and direct light hits,
+ *   so the glowing face and the reconstructed point light in front of it both
+ *   contribute to indirect lighting.
  *
  * The lights were fitted against q3map2's lightgrid, and that field is the
  * whole of Q3's lighting -- direct and bounced, in a renderer with no emissive
  * term and no GI at runtime. Delivering it with point lights and *then* adding
- * a glowing face and a baked bounce on top of them puts more light in the room
+ * a glowing face and indirect bounce on top of them puts more light in the room
  * than the field ever claimed was there, which is what the maps look like.
  *
  * So the local lights ship at 70% of what the fit sized them to. It is a fixed

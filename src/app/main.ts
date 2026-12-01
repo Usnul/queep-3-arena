@@ -62,17 +62,16 @@ import { GPUAcousticSystem } from '@woosh/meep-engine/src/engine/graphics3/GPUAc
 import { addAcousticBody } from '../client/Acoustics.ts';
 import type { GraphicsEngine } from '@woosh/meep-engine/src/engine/graphics3/GraphicsEngine.js';
 import type { Scene } from '@woosh/meep-engine/src/shade/renderer/scene/Scene.js';
-import type { EntityComponentDataset } from '@woosh/meep-engine/src/engine/ecs/EntityComponentDataset.js';
-import { VolumetricLightMap } from '@woosh/meep-engine/src/engine/graphics3/VolumetricLightMap.js';
-import { VolumetricLightMapSystem } from '@woosh/meep-engine/src/engine/graphics3/VolumetricLightMapSystem.js';
 import { ParticipatingMediaSystem } from '@woosh/meep-engine/src/engine/graphics3/ParticipatingMediaSystem.js';
 import { ShadeIndirectLightingMode } from '@woosh/meep-engine/src/shade/renderer/ShadeIndirectLightingMode.js';
 import {
-    attachVolumetricLightMap,
-    bakeVolumetricLightMap,
-    loadVolumetricLightMap,
-    postBake,
-} from '../client/VolumetricLight.ts';
+    bakeModelCaches,
+    loadModelCaches,
+    postModelCaches,
+    uploadModelCaches,
+    type MapSdfMesh,
+    type ModelCacheUploadResult,
+} from '../client/ModelCaches.ts';
 import { attachWorldAtmosphere, skyOpticalDepthOf, WORLD_MARGIN } from '../client/Atmosphere.ts';
 import { boxTrace, createTrace } from '../q3/cm/trace.ts';
 import { PlayerController } from '../client/PlayerController.ts';
@@ -123,7 +122,7 @@ import {
 import { ScoreboardView } from '../client/ScoreboardView.ts';
 import { HOST_PEER_ID } from '../net/protocol.ts';
 import type { UserCmd } from '../q3/pmove/types.ts';
-import { CHARACTER_HEIGHT, CharacterBodies } from '../client/CharacterBody.ts';
+import { CharacterBodies } from '../client/CharacterBody.ts';
 import {
     BotSystem,
     CharacterBodySystem,
@@ -280,49 +279,38 @@ function requestedProfileLevel(): { level: number; name: string } {
 }
 
 /**
- * `?gi=ibl` renders the map's ambient light from the environment map, as every
- * build before the volumetric bake existed did.
- *
- * Brick4 is the default *when the map has a bake to read*, and this is how the
- * two are compared without moving a file: the same A/B shape as `?trace=` and
- * `?move=`, for a change that alters every pixel. There is nothing to force the
- * other way -- `?gi=brick4` on a map with no lightmap would ask the renderer to
- * read an empty buffer, which is a black room rather than an experiment.
+ * `?gi=ibl` switches indirect lighting to the environment map (IBL) instead of
+ * the default ScreenProbes global illumination, for A/B comparison.
  */
 function useEnvironmentLighting(): boolean {
     return new URLSearchParams(window.location.search).get('gi') === 'ibl';
 }
 
-/**
- * `?fog=off` empties the air again, the way every build before the world
- * volume existed had it.
- *
- * The same A/B shape as `?gi=ibl`, and for a change of the same reach: the
- * medium is what turns Shade's volumetrics on at all, so this is the switch
- * between a scene with in-scattering in it and one without. Worth having
- * because the feature costs frame time as well as pixels, and because "is the
- * haze the reason I could not see him" is a question a player is entitled to
- * answer for themselves.
- */
+/** `?fog=off` disables the map's participating-media atmosphere volume. */
 function useAtmosphere(): boolean {
     return new URLSearchParams(window.location.search).get('fog') !== 'off';
 }
 
 /**
- * `?bake=lightmap` bakes this map's volumetric lightmap and writes it back to
- * `assets/built/<map>/`, then leaves the game running on the result.
- *
- * A query parameter rather than a script because the bake is a compute shader
- * that needs the loaded scene, its materials and a live device; see
- * `VolumetricLight.ts`. Minutes per map, and the browser tab is doing it, so it
- * says so at both ends.
+ * `?bake=gi` bakes this map's Model SDFs and Model Surface Caches on the GPU
+ * and writes `assets/built/<map>/model-caches.mcbn` through the dev server.
  */
 function bakeRequested(): boolean {
-    return new URLSearchParams(window.location.search).get('bake') === 'lightmap';
+    return new URLSearchParams(window.location.search).get('bake') === 'gi';
 }
 
 async function main(): Promise<void> {
-    const engine = await EngineHarness.bootstrap();
+    const bakingCaches = bakeRequested();
+    const environmentOnly = !bakingCaches && useEnvironmentLighting();
+
+    const engine = await EngineHarness.bootstrap({
+        configuration: (_config, bootstrapped) => {
+            if (!environmentOnly && bootstrapped.graphics !== null) {
+                bootstrapped.graphics.renderer_configuration.indirect_lighting_mode =
+                    ShadeIndirectLightingMode.ScreenProbes;
+            }
+        },
+    });
 
     // Meep 3.25 declares the base hooks for one component, although its own
     // systems link tuples. Widen only the hook arity at the registration boundary.
@@ -352,19 +340,9 @@ async function main(): Promise<void> {
     await em.addSystem(new ShadedGeometrySystem(graphics, scene));
     await em.addSystem(new LightSystem(graphics, scene));
     /*
-     The scene's baked indirect lighting, if the map has any. One buffer for the
-     whole scene rather than a thing per entity, so the system is a claim on it:
-     it uploads whichever `VolumetricLightMap` linked first and re-uploads after
-     a device restart. See `VolumetricLight.ts`.
-    */
-    await em.addSystem(new VolumetricLightMapSystem(graphics, scene));
-    /*
-     The air, which in this port is one box covering the map -- see
-     `Atmosphere.ts`. Unlike the lightmap above there is nothing to switch on
-     afterwards: `Renderer` runs its volumetrics passes exactly when the scene
-     holds a volume, so registering the system and attaching a component is the
-     whole of it. Registered unconditionally even under `?fog=off`, because a
-     system with nothing linked to it costs a poll over an empty map.
+     Participating media (one atmosphere box covering the map; see
+     `Atmosphere.ts`). `Renderer` runs its volumetrics passes whenever the scene
+     holds a volume.
     */
     await em.addSystem(new ParticipatingMediaSystem(graphics, scene));
     await em.addSystem(new CameraSystem(graphics));
@@ -547,19 +525,36 @@ async function main(): Promise<void> {
     const mapName = requestedMap();
     const baseUrl = `/assets/built/${mapName}`;
 
-    const [loaded, clipMap, models, audio, lightMap] = await Promise.all([
-        loadMap(ecd, baseUrl),
+    /*
+     Fetch the map's pre-baked model SDFs + material surface caches in parallel
+     with the map itself, and upload them inside `loadMap`'s `beforeAttach` hook
+     so every map geometry receives its cached SDF and surface material blocks
+     before `ShadedGeometrySystem` attaches the entities and queues live bakes.
+     Skip when neither ScreenProbes GI nor GPU acoustics will hold the brick
+     clipmap (`?gi=ibl` with no audio context) so upload staging buffers and
+     atlas memory are not allocated unused.
+    */
+    const wantsModelCaches = !bakingCaches && (!environmentOnly || emitters !== null);
+    const modelCachesPromise = wantsModelCaches ? loadModelCaches(baseUrl) : Promise.resolve(null);
+    let modelCacheUpload: ModelCacheUploadResult | null = null;
+
+    const [loaded, clipMap, models, audio] = await Promise.all([
+        loadMap(ecd, baseUrl, {
+            beforeAttach: async (sdfMeshes) => {
+                const cached = await modelCachesPromise;
+                if (cached !== null) {
+                    modelCacheUpload = uploadModelCaches(graphics, scene, cached, sdfMeshes);
+                }
+            },
+        }),
         loadClipMap(baseUrl, mapName),
         loadModels('/assets/built/models'),
         AudioBank.load('/assets/built/sound', ecd, emitters),
-        // Null on a checkout that has not run `?bake=lightmap` for this map.
-        loadVolumetricLightMap(baseUrl),
     ]);
 
     /*
-     What the map's surfaces are made of, for the GPU acoustics. They trace the
-     drawn meshes, so the bodies go on the meshes `loadMap` has just built; a
-     no-op when no acoustic system is registered. See `Acoustics.ts`.
+     Attach Q3's acoustic material to each map mesh for the GPU acoustic
+     simulation. No-op when no acoustic system is registered. See `Acoustics.ts`.
     */
     let acousticMeshes = 0;
     for (const entity of loaded.meshEntities) {
@@ -596,70 +591,44 @@ async function main(): Promise<void> {
         `[queep] shadows: ${shadows.mode}, ${shadows.followedCount} lights following`
     );
 
-    /*
-     The map's indirect lighting, if it has a bake, and the renderer setting
-     that makes the buffer worth uploading.
-
-     Both halves are needed and neither implies the other:
-     `VolumetricLightMapSystem` uploads whatever component is attached whether
-     or not anything reads it, and Brick4 mode reads the buffer whether or not
-     anything filled it -- which is a black level rather than an unlit one. So
-     the mode follows the map, and `?gi=ibl` opts back out for comparison.
-
-     After `applyLightVolumes` rather than beside the load, because the bake
-     below traces the scene's *lights* and those are only their final size once
-     the volumes are applied. A loaded map does not care about the order; a
-     baked one very much does.
-    */
-    const environmentOnly = useEnvironmentLighting();
-
-    if (lightMap !== null && !environmentOnly) {
-        attachVolumetricLightMap(ecd, lightMap);
-        graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.Brick4;
-
-        console.log(
-            `[queep] indirect lighting: brick4, ` +
-            `${(lightMap.data!.byteLength / (1024 * 1024)).toFixed(2)} MB baked volume`
-        );
+    if (environmentOnly) {
+        console.log('[queep] indirect lighting: environment map (?gi=ibl)');
     } else {
+        console.log('[queep] indirect lighting: screen probes');
+    }
+
+    const upload = modelCacheUpload as ModelCacheUploadResult | null;
+
+    if (upload !== null && upload.status === 'uploaded') {
+        const message =
+            `[queep] model caches: uploaded ${upload.uploaded}/${upload.fields} SDF fields, ` +
+            `${upload.caches} surface caches, ${upload.bricks.toLocaleString()} bricks ` +
+            `(${(upload.bytes / (1024 * 1024)).toFixed(2)} MB)`;
+        if (upload.uploaded < upload.fields) {
+            console.warn(
+                `${message} -- ${upload.fields - upload.uploaded} field(s) did not match current ` +
+                `layouts and will bake live. Load \`?map=${mapName}&bake=gi\` to refresh.`
+            );
+        } else {
+            console.log(message);
+        }
+    } else if (upload !== null && upload.status === 'mismatch') {
+        console.warn(
+            `[queep] model caches: skipped pre-baked bundle (${upload.reason}); ` +
+            `baking live on GPU. Load \`?map=${mapName}&bake=gi\` to refresh.`
+        );
+    } else if (wantsModelCaches) {
         console.log(
-            `[queep] indirect lighting: environment map` +
-            (lightMap === null
-                ? ` -- ${mapName} has no baked volume. Load \`?map=${mapName}&bake=lightmap\` to make one.`
-                : ' (?gi=ibl)')
+            `[queep] model caches: none -- baking live on GPU. ` +
+            `Load \`?map=${mapName}&bake=gi\` to pre-bake.`
         );
     }
 
-    if (bakeRequested()) {
-        /*
-         Not awaited. The bake is minutes of compute-shader work and the level is
-         already playable; blocking here would leave a black window for the whole
-         of it with no way to tell that from a hang. It logs at both ends and
-         publishes its own result when it lands, so the room lights up when it is
-         done.
-
-         Called from *here* -- after the map's lights are final and before items,
-         characters and the view weapon are built -- and that placement is the
-         bake's scope rather than a coincidence. `bakeVolumetricLightMap` builds
-         its BVH and its tree synchronously, before it awaits anything, so the
-         scene it captures is exactly the one standing at this line: world
-         geometry and lights, no pickups and no players. Which is what a *static*
-         lightmap should hold. Moving this call later would bake the spinning
-         rocket launcher into the room's indirect lighting.
-        */
-        void runLightMapBake(graphics, scene, ecd, mapName, lightMap, !environmentOnly);
+    if (bakingCaches) {
+        void runModelCacheBake(graphics, scene, mapName, loaded.sdfMeshes);
     }
 
-    /*
-     The air the map stands in, which is what makes its lights visible between
-     the lamp and the wall rather than only on the wall. See `Atmosphere.ts`.
-
-     After the bake rather than before it, and the order genuinely does not
-     matter: `brick4_bake_basic` traces geometry against lights and has no
-     notion of a medium, so a volume raised either side of it changes nothing
-     about what gets baked. It goes last so the scene the bake captures stays
-     exactly the one its own comment above describes.
-    */
+    // Attach the map's participating-media atmosphere volume (see `Atmosphere.ts`).
     const atmosphere = useAtmosphere() ? attachWorldAtmosphere(ecd, loaded.bundle) : null;
 
     if (atmosphere !== null) {
@@ -2154,137 +2123,42 @@ function firstGesture(element: HTMLElement, action: () => void): void {
 }
 
 /**
- * Bake this map's volumetric lightmap, write it back to the asset tree, and
- * light the running level from the result.
- *
- * Long, loud, and deliberately not awaited by its caller. Three things happen at
- * the end and all three matter:
- *
- *  - the bytes go to the dev server, which is the point of the exercise;
- *  - the component is attached, so `VolumetricLightMapSystem` uploads it and
- *    the scene lights up without a reload -- which is also the only way to see
- *    that the bake produced something rather than nothing;
- *  - the renderer is put into Brick4 mode, for the same reason.
- *
- * Switching to Brick4 preserves the player's screen-space reflections setting:
- * meep 3.19.0 supports both together.
- *
- * A failure is reported and nothing else: the level was playable before the
- * bake started and is no worse for it having failed, and throwing out of an
- * un-awaited promise would only reach the console anyway.
+ * Bake this map's Model SDFs and Model Surface Caches on the GPU and write the
+ * Morton-sorted `model-caches.mcbn` back to `assets/built/<map>/`.
  */
-async function runLightMapBake(
+async function runModelCacheBake(
     graphics: GraphicsEngine,
     scene: Scene,
-    ecd: EntityComponentDataset,
     mapName: string,
-    existing: VolumetricLightMap | null,
-    live: boolean
+    sdfMeshes: readonly MapSdfMesh[]
 ): Promise<void> {
-    console.log(`[queep] baking ${mapName}'s volumetric lightmap -- this takes minutes...`);
+    console.log(`[queep] baking ${mapName}'s GI model caches (${sdfMeshes.length} SDF meshes)...`);
 
     try {
-        const bake = await bakeVolumetricLightMap(graphics, scene);
-
-        /*
-         The grade the bake reached, against the grade this port asks a baked
-         volume for -- half a character, so that a tunnel is lit differently
-         from the hall it opens onto. The two come apart *silently*:
-         `LIGHTMAP_CELL_SIZE` is a stopping rule whose result is quantised to
-         `E / 3^n`, and a level `LIGHTMAP_MEMORY_BUDGET` cannot finish is purged
-         whole rather than left patchy -- so a map can come out three times
-         coarser than the cell size asked for, with a valid file and a lit level
-         to show for it. `am_thornish` is that map. Nothing downstream can tell
-         a coarse bake from a room that really is lit that flatly, which is why
-         it is said here.
-        */
-        if (bake.probeSpacing > CHARACTER_HEIGHT / 2) {
-            console.warn(
-                `[queep] ${mapName}'s lightmap probes are ${bake.probeSpacing.toFixed(2)} m ` +
-                `apart -- coarser than half a character (${(CHARACTER_HEIGHT / 2).toFixed(2)} m). ` +
-                'The next grade down is 3x finer per axis and all-or-nothing; ' +
-                'raise LIGHTMAP_MEMORY_BUDGET to buy it, or accept this one.'
-            );
-        }
-
-        const written = await postBake(mapName, bake.bytes);
-
-        if (!live) {
-            console.log(
-                `[queep] baked ${mapName} -> ${written}\n` +
-                `  not shown: ?gi=ibl asked for the environment map, and it still means that. ` +
-                `Reload without it to see the bake.`
-            );
-            return;
-        }
-
-        /*
-         Assign into the component already on the scene rather than attaching a
-         second one. `VolumetricLightMapSystem` wires whichever linked *first*
-         and silently ignores the rest -- a re-bake that added its own would
-         write the file and leave the level lit by the map it just replaced,
-         which is the one outcome that looks like the bake did nothing.
-         Assigning `data` bumps the component's version, which is exactly what
-         the system watches.
-        */
-        if (existing !== null) {
-            existing.data = bake.bytes;
-        } else {
-            const map = new VolumetricLightMap();
-            map.data = bake.bytes;
-
-            attachVolumetricLightMap(ecd, map);
-        }
-
-        graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.Brick4;
+        const bake = await bakeModelCaches(graphics, scene, sdfMeshes);
+        const written = await postModelCaches(mapName, bake.bytes);
 
         console.log(
-            `[queep] baked ${mapName}: ${bake.probes.toLocaleString()} probes ` +
-            `${bake.probeSpacing.toFixed(2)} m apart, ` +
+            `[queep] baked ${mapName}: ${bake.fields} SDF fields, ` +
+            `${bake.caches} surface caches, ${bake.bricks.toLocaleString()} bricks, ` +
             `${(bake.bytes.byteLength / (1024 * 1024)).toFixed(2)} MB in ` +
-            `${(bake.milliseconds / 1000).toFixed(0)} s -> ${written}`
+            `${(bake.milliseconds / 1000).toFixed(1)} s -> ${written}`
         );
     } catch (e: unknown) {
-        /*
-         The stack as a string, not just the error object. A bake failure lands
-         several frames deep inside the engine's compute path, and a console
-         that collapses the object to `{stack: ..., message: ...}` shows the
-         reporting line here rather than the one that threw.
-        */
         console.error(
-            `[queep] ${mapName}'s lightmap bake failed
-` +
+            `[queep] ${mapName}'s model cache bake failed\n` +
             (e instanceof Error ? (e.stack ?? e.message) : String(e))
         );
     }
 }
 
 /**
- * Turn on the acoustic simulation: what the level does to a sound between where
- * it is made and where it is heard.
+ * Configure the GPU acoustic simulation for the scene.
  *
- * Since meep 3.75 all of it is traced on the GPU, live, through the scene's
- * brick clipmap -- the voxelised world the probe clipmap GI also traces, built
- * from the drawn meshes. Nothing is baked. Three things arrive with this.
- *
- * **Occlusion and transmission.** `GPUAcousticSystem` marches each heard
- * acoustic source's direct path as a cone through the bricks, so a wall
- * between a rocket and the player muffles it by the wall's transmission per
- * band. The walls are the map's meshes, each carrying `Q3_SURFACE` -- see
- * `Acoustics.ts` -- and its non-zero transmission is what keeps an enemy behind
- * a wall audible: muffled rather than silenced. Q3 itself modelled no
- * occlusion at all, and hearing an enemy through a wall is a channel this port
- * should not quietly close.
- *
- * **Medium.** `AcousticVolumeSystem` is registered by
- * `configureAcousticSimulation` and does nothing until something authors an
- * `AcousticVolume`; the simulator's default air still tilts a distant source's
- * top end off, which is the half of it that matters here.
- *
- * **Reverberation.** One probe at the listener casts its rays each frame and
- * measures the room it stands in; an `AcousticReverbEffect` on sopra's master
- * bus plays it. Its level, decay and lean are the simulation's -- there is no
- * send level to author, which is why the old `REVERB_SEND` is gone.
+ * `GPUAcousticSystem` traces the scene's brick clipmap live from the drawn
+ * meshes and feeds occlusion, transmission, and listener reverberation to
+ * `AcousticSimulator`. `AcousticReverbEffect` on sopra's master bus renders
+ * the simulated reverb for every 3D acoustic emitter.
  */
 async function configureAcoustics(
     em: { addSystem(system: unknown): Promise<unknown> },

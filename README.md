@@ -81,6 +81,8 @@ that is not optional.
 | `?targets=1` | puts the phase-3 shootable boxes back, for testing damage without the bots |
 | `?crosshair=<0-9>` | `cg_drawCrosshair`: which of Q3's ten reticles to draw. Beats the saved setting for the session; out of range is ignored rather than clamped |
 | `?fog=off` | empties the air, taking the map's volumetric lighting with it -- the volume is what turns Shade's volumetrics on at all, so this is the whole feature and its frame cost (D-151, D-154) |
+| `?gi=ibl` | switches indirect lighting from ScreenProbes GI to the environment map (IBL), for A/B comparison |
+| `?bake=gi` | bakes the loaded map's Model SDFs and material surface caches (`model-caches.mcbn`) on the GPU and writes them into `assets/built/<map>/` via the dev server |
 
 ### Multiplayer
 

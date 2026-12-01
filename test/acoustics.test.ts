@@ -17,10 +17,10 @@
  * ones that leave a running game with plausible sound and the wrong model
  * behind it.
  *
- * **What a surface is made of.** meep 3.75 traces the drawn meshes on the GPU,
- * so the only acoustic input this port authors is `Q3_SURFACE`, and the one
- * property it was chosen to hold -- a wall muffles rather than silences -- is
- * pinned below.
+ * **What a surface is made of.** `GPUAcousticSystem` traces the drawn meshes on
+ * the GPU, so the only acoustic input this port authors is `Q3_SURFACE`, and
+ * the property it must hold -- a wall muffles rather than silences -- is pinned
+ * below.
  *
  * **That a headless run pays nothing.** `addAcousticBody` adds a component per
  * map mesh only when the acoustic system has registered the type.

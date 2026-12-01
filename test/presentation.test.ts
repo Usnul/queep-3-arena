@@ -339,8 +339,8 @@ describe('the reconstructed lighting solution', () => {
          **Read off the shipped lights, not off the fit.** They stopped being
          the same set at D-150: the port de-rates every local light by
          `LOCAL_LIGHT_SCALE` after the fit has run, because a Q3 emissive
-         surface reaches meep's picture as a glowing face and a baked bounce as
-         well as as a point light. So the fitted residual is no longer a
+         surface reaches meep's picture as a glowing face and indirect bounce as
+         well as a point light. So the fitted residual is no longer a
          statement about anything in the bundle, and this asserts the one that
          is -- `shipped`, which is 62% to 85% against the fit's own 52% to 79%.
 

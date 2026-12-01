@@ -10,13 +10,8 @@
  *
  * ---
  *
- * Its own module rather than a private method, because two things build
- * bodies out of the same brushes and both have to agree about where those
- * brushes are: `PhysicsWorld` for the browser and `HeadlessPhysics` for the
- * divergence harness. (A third, the offline acoustic probe bake, went with meep
- * 3.75; see D-208.) It was written out three times before this, which is
- * precisely the arrangement D-036 records the cost of -- a harness that reports
- * healthy numbers for geometry the browser is not running.
+ * Shared by both `PhysicsWorld` (browser) and `HeadlessPhysics` (divergence
+ * harness) so both build identical collision shapes from the same BSP brushes.
  */
 
 import { ConvexHullShape3D } from '@woosh/meep-engine/src/core/geom/3d/shape/ConvexHullShape3D.js';
@@ -40,10 +35,10 @@ export interface HullShape {
  * The centroid is not cosmetic. A convex shape's support function and its AABB
  * are both computed in the body's local frame, so a hull left in world space
  * with its origin at the map's gets a bounding volume as big as the level, and
- * every broadphase over it -- physics or acoustic -- stops discriminating.
+ * the physics broadphase stops discriminating.
  *
- * Returns null for the degenerate brushes shipped maps contain; one of those
- * should not abort a load or a bake.
+ * Returns null for the degenerate brushes shipped maps contain so they do not
+ * abort a load.
  */
 export function hullShape(hull: BrushHull): HullShape | null {
     const cx = (hull.bounds[0]! + hull.bounds[3]!) * 0.5;

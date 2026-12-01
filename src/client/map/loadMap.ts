@@ -24,9 +24,11 @@ import { ShadedGeometry } from '@woosh/meep-engine/src/engine/graphics/ecs/mesh-
 import { ShadedGeometryFlags } from '@woosh/meep-engine/src/engine/graphics/ecs/mesh-v2/ShadedGeometryFlags.js';
 import { Light } from '@woosh/meep-engine/src/engine/graphics/ecs/light/Light.js';
 import { LightType } from '@woosh/meep-engine/src/engine/graphics/ecs/light/LightType.js';
+import { TransparencyMode } from '@woosh/meep-engine/src/shade/renderer/material/TransparencyMode.js';
 
 import { meshlet_geometry_build_from_geometry } from '@woosh/meep-engine/src/shade/renderer/geometry/meshlet_geometry_build_from_geometry.js';
 
+import type { MapSdfMesh } from '../ModelCaches.ts';
 import type { SceneBundle } from './SceneBundle.ts';
 import { buildMaterials, buildGeometry } from './bundle.ts';
 import { SUN_ANGULAR_RADIUS, volumeOf } from './lightVolume.ts';
@@ -37,9 +39,20 @@ export interface PlacedMesh {
     readonly entity: number;
 }
 
+export interface LoadMapOptions {
+    /**
+     * Invoked after all map geometries and materials are constructed, before
+     * their ECS entities are built. Used to upload pre-baked model SDFs and
+     * surface caches before `ShadedGeometrySystem` queues live GPU bakes.
+     */
+    readonly beforeAttach?: (sdfMeshes: readonly MapSdfMesh[]) => Promise<void> | void;
+}
+
 export interface LoadedMap {
     readonly bundle: SceneBundle;
     readonly meshEntities: readonly number[];
+    /** Non-transparent map meshes that participate in the SDF world, in bundle order. */
+    readonly sdfMeshes: readonly MapSdfMesh[];
     /**
      * BSP model index -> the drawn meshes of that submodel. Model 0 is absent.
      *
@@ -74,7 +87,11 @@ type EcsDataset = import('@woosh/meep-engine/src/engine/ecs/EntityComponentDatas
  *
  * @param baseUrl e.g. `/assets/built/oa_dm1`
  */
-export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedMap> {
+export async function loadMap(
+    ecd: EcsDataset,
+    baseUrl: string,
+    options?: LoadMapOptions
+): Promise<LoadedMap> {
     const t0 = performance.now();
 
     const [bundle, geometryBuffer] = await Promise.all([
@@ -101,12 +118,12 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
     const tMaterials = performance.now();
 
     const meshEntities: number[] = [];
+    const sdfMeshes: MapSdfMesh[] = [];
 
     /*
      Which meshes belong to a *moving* BSP model, so they can be given their own
      transform. Older bundles have no `submodels` table, in which case every
-     mesh is world geometry -- which is what the loader assumed before movers
-     existed, so the fallback is the previous behaviour rather than a failure.
+     mesh is world geometry.
     */
     const movingMesh = new Map<number, number>();
     for (const submodel of bundle.submodels ?? []) {
@@ -114,7 +131,11 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
         for (const mesh of submodel.meshes) movingMesh.set(mesh, submodel.model);
     }
 
-    const submodelMeshes = new Map<number, PlacedMesh[]>();
+    const pendingMeshes: {
+        readonly shaded: ShadedGeometry;
+        readonly transform: Transform64;
+        readonly model: number | undefined;
+    }[] = [];
 
     for (let i = 0; i < bundle.meshes.length; i++) {
         const mesh = bundle.meshes[i]!;
@@ -132,21 +153,27 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
         const meshlet = meshlet_geometry_build_from_geometry(geometry);
         const shaded = ShadedGeometry.from(meshlet, material);
 
+        if (material.transparency_mode !== TransparencyMode.Transparent) {
+            sdfMeshes.push({ geometry: meshlet, material });
+        }
+
         const transform = new Transform64();
         const model = movingMesh.get(i);
 
         if (model !== undefined) {
-            /*
-             A door's transform is written on every frame it is moving, position
-             only. GAP-008's docblock on this flag is explicit about the trade:
-             set it when a transform is written more than once between reads,
-             leave it off when it is written exactly once. A mover is the first
-             case while it is in motion and the second while it is at rest, and
-             an idle flush is one length test, so the flag wins on balance.
-            */
             shaded.setFlag(ShadedGeometryFlags.DeferredBoundsUpdate);
         }
 
+        pendingMeshes.push({ shaded, transform, model });
+    }
+
+    if (options?.beforeAttach !== undefined) {
+        await options.beforeAttach(sdfMeshes);
+    }
+
+    const submodelMeshes = new Map<number, PlacedMesh[]>();
+
+    for (const { shaded, transform, model } of pendingMeshes) {
         const builder = new Entity();
         builder.add(transform).add(shaded).build(ecd);
 
@@ -263,6 +290,7 @@ export async function loadMap(ecd: EcsDataset, baseUrl: string): Promise<LoadedM
     return {
         bundle,
         meshEntities,
+        sdfMeshes,
         submodelMeshes,
         lightEntities,
         lights,

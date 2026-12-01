@@ -1136,12 +1136,12 @@ export class ViewWeapon implements ViewWeaponSink {
             // case the flag exists for, exactly as in `ItemsView`.
             geometry.setFlag(ShadedGeometryFlags.DeferredBoundsUpdate);
             /*
-             `RF_FIRST_PERSON`, the half of it that matters: the gun is not in
-             the shadow pass. A view model half a metre from the eye otherwise
-             throws its own shadow across the scene every time a light is behind
-             the player.
+             Keep the first-person weapon out of shadow maps and the SDF world
+             so a gun half a metre from the eye does not cast shadows, occlude
+             GI/acoustic rays, or invalidate brick clipmap cells every frame.
             */
             geometry.clearFlag(ShadedGeometryFlags.CastShadow);
+            geometry.clearFlag(ShadedGeometryFlags.SDFWorld);
 
             const transform = new Transform64();
             transform.setScale(WORLD_SCALE, WORLD_SCALE, WORLD_SCALE);

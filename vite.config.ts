@@ -106,129 +106,20 @@ function screenshotSink(): Plugin {
     };
 }
 
-interface EnginePatch {
-    /** Substring of the module id this applies to. */
-    readonly file: string;
-    /** What to look for, LF-normalised. */
-    readonly find: string;
-    readonly replace: string;
-    /**
-     * How many sites carry the bug in the version this was written against.
-     *
-     * **Zero matches means meep has fixed it, and is not an error** -- the
-     * dependency moves under this repository (3.5.0 to 3.6.0 mid-session, which
-     * is how the first entry below became a no-op). Any *other* count is: a
-     * patch that half-applies has found code it does not understand, and
-     * rewriting it would be worse than not.
-     */
-    readonly sites: number;
-    /** For the log line, and for the error when it half-matches. */
-    readonly what: string;
-    /** meep versions known to carry the bug, for the report. */
-    readonly broken_in: string;
-}
-
-/**
- * Currently empty, and that is the finished state of an upgrade rather than a
- * stub.
- *
- * Two engine defects have lived here: `StaticSceneBVH`'s swapped argument pairs
- * (broken in 3.5.0, fixed in 3.6.0) and `brick4_bake_basic`'s undeclared pass
- * dependency (broken in 3.5.0 and 3.6.0). Both are fixed upstream -- 3.16.0's own
- * `brick4_bake_basic` carries the `bake_pass_outputs` handle this used to add --
- * and the rule above is to delete an entry once `broken_in` no longer names a
- * version the project builds against, which `^3.17.0` no longer does. REPORT.md's
- * engine-bug section keeps the write-ups; this table keeps only live patches.
- */
-const MEEP_PATCHES: readonly EnginePatch[] = [];
-
-/**
- * Carry a fix for an engine defect to the browser, without vendoring the engine.
- *
- * Kept with an empty {@link MEEP_PATCHES} because it has earned its place twice:
- * meep could not bake a volumetric lightmap at all across 3.5.0 and 3.6.0, two
- * independent defects on the only code path that produces one, and this is what
- * made `brick4_bake_for_scene` reachable in the meantime. Both are upstream now.
- * REPORT.md's engine-bug section keeps the write-ups.
- *
- * **A patch that finds nothing to fix is a patch that has been fixed upstream**,
- * and is skipped rather than treated as a failure. The `StaticSceneBVH` entry
- * became a no-op mid-session when the dependency moved from 3.5.0 to 3.6.0
- * under this repository, which is exactly the case worth handling quietly. A
- * patch matching *some* of its sites is a different thing: it has found code it
- * no longer understands, and rewriting that would be worse than not, so it
- * throws.
- *
- * This is a **dev-server source transform**, not an edit to `node_modules` and
- * not a copy of meep into the repository: it rewrites a few lines on the way to
- * the browser, and nothing of the engine is committed but the fragments it
- * matches on. Delete an entry once its `broken_in` no longer includes any
- * version this project builds against -- which is what emptied the table at
- * 3.16.0.
- */
-function meepBakePathFixes(): Plugin {
-    return {
-        name: 'queep:meep-bake-path-fixes',
-        enforce: 'pre',
-        transform(code, id) {
-            const applicable = MEEP_PATCHES.filter((p) => id.includes(p.file));
-
-            if (applicable.length === 0) return null;
-
-            /*
-             meep ships these files with CRLF endings, and a pattern written
-             with bare newlines matches nothing in them -- which the guard below
-             would report as "meep has fixed it", the one wrong conclusion
-             available. Normalising is cheaper than escaping every line break,
-             and LF-only source is what the browser gets either way.
-            */
-            let source = code.split('\r\n').join('\n');
-
-            for (const patch of applicable) {
-                const sites = source.split(patch.find).length - 1;
-
-                if (sites === 0) {
-                    // fixed upstream, or moved out from under the pattern; either
-                    // way there is nothing here to rewrite. See `sites`.
-                    continue;
-                }
-
-                if (sites !== patch.sites) {
-                    throw new Error(
-                        `queep: the '${patch.what}' patch matched ${sites} of its ${patch.sites} ` +
-                        `sites (broken in meep ${patch.broken_in}). A partial match means the ` +
-                        `code has changed shape; re-read it before re-applying, and remove the ` +
-                        `entry from MEEP_PATCHES in vite.config.ts if meep has fixed it.`
-                    );
-                }
-
-                source = source.split(patch.find).join(patch.replace);
-            }
-
-            return { code: source, map: null };
-        },
-    };
-}
-
 /**
  * Dev-only: `POST /__bake/<map>/<file>` writes `assets/built/<map>/<file>` from
  * the raw request body.
  *
- * The acoustic probe bake is a Node tool because it is arithmetic over brush
- * geometry. The volumetric lightmap bake cannot be: `brick4_bake_basic` is a
- * compute shader, so it runs in the browser, against the live renderer, and its
- * output has to get from there onto disk. meep's own `brick4_bake_for_scene`
- * ends in `downloadAsFile`, which is right for one scene in a console and wrong
- * for six maps in a row.
+ * Pre-baking a map's GI model caches (`model-caches.mcbn`) runs on the WebGPU
+ * device in the browser against the loaded scene and posts the serialized
+ * `ModelCacheBundle` back to the built map directory.
  *
- * Deliberately narrower than `screenshotSink`: it writes only into an existing
- * `assets/built/<map>/` and only under a sanitised name, so a stray POST cannot
- * create a tree or climb out of one. Dev server only; there is no production
- * build.
+ * Writes only into an existing `assets/built/<map>/` directory under a
+ * sanitised filename. Dev server only; there is no production build.
  */
-function lightmapSink(): Plugin {
+function bakeSink(): Plugin {
     return {
-        name: 'queep:lightmap-sink',
+        name: 'queep:bake-sink',
         configureServer(server) {
             server.middlewares.use((req, res, next) => {
                 const url = (req.url ?? '').split('?')[0] ?? '';
@@ -243,18 +134,18 @@ function lightmapSink(): Plugin {
                     .split('/')
                     .map((p) => p.replace(/[^a-z0-9_.-]/gi, '_'));
 
-                if (parts.length !== 2 || parts[0] === '' || parts[1] === '') {
+                const invalidSegment = (s: string) => s === '' || s === '.' || s === '..';
+
+                if (parts.length !== 2 || invalidSegment(parts[0]!) || invalidSegment(parts[1]!)) {
                     res.statusCode = 400;
                     res.end('expected /__bake/<map>/<file>');
                     return;
                 }
 
-                const dir = resolve(import.meta.dirname, 'assets', 'built', parts[0]!);
+                const builtRoot = resolve(import.meta.dirname, 'assets', 'built');
+                const dir = resolve(builtRoot, parts[0]!);
 
-                // The map has to have been converted already. Writing into a
-                // directory that does not exist would put a lightmap somewhere
-                // nothing will ever look for it.
-                if (!existsSync(dir)) {
+                if (dirname(dir) !== builtRoot || !existsSync(dir)) {
                     res.statusCode = 404;
                     res.end(`no such built map: ${parts[0]}`);
                     return;
@@ -266,6 +157,11 @@ function lightmapSink(): Plugin {
                 req.on('end', () => {
                     const body = Buffer.concat(chunks);
                     const out = resolve(dir, parts[1]!);
+                    if (dirname(out) !== dir) {
+                        res.statusCode = 400;
+                        res.end('invalid bake filename');
+                        return;
+                    }
 
                     writeFileSync(out, body);
 
@@ -326,9 +222,8 @@ function meepVersion(): string {
 export default defineConfig({
     plugins: [
         meepWorkerBundles(),
-        meepBakePathFixes(),
         screenshotSink(),
-        lightmapSink(),
+        bakeSink(),
     ],
 
     define: {

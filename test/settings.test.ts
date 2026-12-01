@@ -961,9 +961,9 @@ describe('the graphics page', () => {
         expect(h.graphics.renderer.feature_ssao_enabled).toBe(true);
     });
 
-    it('toggles reflections in Brick4 without changing the lighting mode', () => {
+    it('toggles reflections in ScreenProbes without changing the lighting mode', () => {
         const h = hosts();
-        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.Brick4;
+        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.ScreenProbes;
 
         const settings = new Settings([pageFor(h)]);
 
@@ -980,17 +980,17 @@ describe('the graphics page', () => {
 
         expect(settings.set('reflections', false)).toBe(true);
         expect(h.graphics.renderer.feature_ssr_enabled).toBe(false);
-        expect(h.graphics.renderer.indirect_lighting_mode).toBe(ShadeIndirectLightingMode.Brick4);
+        expect(h.graphics.renderer.indirect_lighting_mode).toBe(ShadeIndirectLightingMode.ScreenProbes);
     });
 
-    it('restores an IBL session\'s saved reflections on a Brick4 map', async () => {
+    it('restores an IBL session\'s saved reflections on a ScreenProbes map', async () => {
         const storage = memoryStorage();
         const first = new Settings([pageFor(hosts())]);
         await first.attach(storage, 'test');
         first.set('reflections', true);
 
         const h = hosts();
-        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.Brick4;
+        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.ScreenProbes;
         const restored = new Settings([pageFor(h)]);
         await restored.attach(storage, 'test');
         restored.applyAll();
@@ -998,15 +998,15 @@ describe('the graphics page', () => {
         expect(restored.definition('reflections').enabled?.()).toBe(true);
         expect(restored.get('reflections')).toBe(true);
         expect(h.graphics.renderer.feature_ssr_enabled).toBe(true);
-        expect(h.graphics.renderer.indirect_lighting_mode).toBe(ShadeIndirectLightingMode.Brick4);
+        expect(h.graphics.renderer.indirect_lighting_mode).toBe(ShadeIndirectLightingMode.ScreenProbes);
     });
 
-    it('keeps reflections available when a live map switches from IBL to Brick4', () => {
+    it('keeps reflections available when a live map switches from IBL to ScreenProbes', () => {
         const h = hosts();
         const settings = new Settings([pageFor(h)]);
         settings.set('reflections', true);
 
-        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.Brick4;
+        h.graphics.renderer.indirect_lighting_mode = ShadeIndirectLightingMode.ScreenProbes;
         settings.applyAll();
 
         expect(settings.definition('reflections').enabled?.()).toBe(true);

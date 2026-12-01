@@ -14,15 +14,10 @@
  * gain node* rather than about the control -- because the control is a slider,
  * and the routing is where this can quietly be wrong.
  *
- * **Master is the `SoundEngine`'s gain node, and not sopra's master bus.** The
- * `SoundEngine`'s own gain node is downstream of the whole sopra bus tree and
- * of anything else that mixes into `sound.destination`, so it is the only node
- * in the graph that is guaranteed to be a master. Before meep 3.75 that was an
- * audible difference -- the probe reverb's wet return joined below the bus tree,
- * so a fader on sopra's `master` bus left the room ringing at full level. The
- * reverb is now an `AcousticReverbEffect` *on* the master bus (see
- * `configureAcoustics` in `main.ts`), so either node would silence it today; the
- * engine's node stays because it does not depend on where the next effect lands.
+ * **Master is the `SoundEngine`'s gain node, not sopra's master bus.** The
+ * `SoundEngine`'s gain node sits downstream of the entire sopra bus tree (and
+ * its `AcousticReverbEffect` on master) as well as anything else routed to
+ * `sound.destination`, so it is guaranteed to scale all output uniformly.
  *
  * **Effects writes two buses.** `AudioBank` routes one-shots to `effects` and
  * looping map speakers to `ambient` (`LOOP_3D`), which is a mixing distinction

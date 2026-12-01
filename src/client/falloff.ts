@@ -29,10 +29,9 @@
  * which the energy reaches {@link CULL_ENERGY_FRACTION}. The *source level* is
  * authored, and cannot be anything else -- see {@link SOURCE_LEVEL_DB}.
  *
- * See D-149, and D-148 for the version of this that also replaced the curve,
- * which was wrong: this port is not reproducing Q3's mixer, it is running meep's
- * with a baked acoustic simulation behind it, and the falloff function is the
- * engine's business rather than the game's.
+ * This port uses meep's mixer and GPU acoustic simulation rather than Q3's
+ * linear spatialiser, so the falloff curve stays the engine's responsibility
+ * and this module supplies only the per-sound distances.
  */
 
 import { interpolate_irradiance_smith }

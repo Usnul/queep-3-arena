@@ -12031,3 +12031,28 @@ with the reverb and 0.336-0.375 dry; the tail window (0.4-1.5 s) 0.074-0.076 aga
 So the reverb is there and quiet at that spot -- about half a decibel in the tail -- where the old
 send put a measured room in at -9 dB. Whether that is too little is a tuning question the engine
 answers through `Q3_SURFACE`'s absorption now that it has no send level; it was not tuned here.
+
+### D-209: meep 3.80.2, ScreenProbes GI, and pre-baked model cache bundles
+
+Upgraded `@woosh/meep-engine` from `^3.75.0` to `^3.80.2` and replaced Brick4 sparse volumetric
+lightmaps (`lightmap.svlm`, `VolumetricLightMapSystem`, `src/client/VolumetricLight.ts`) with
+`ShadeIndirectLightingMode.ScreenProbes`.
+
+- `EngineHarness.bootstrap` configures `renderer_configuration.indirect_lighting_mode =
+  ShadeIndirectLightingMode.ScreenProbes` ahead of `start()` (unless `?gi=ibl` is set) so
+  pipelines compile ahead of frame 0.
+- `src/client/ModelCaches.ts` loads, validates, uploads, and bakes per-level `model-caches.mcbn`
+  files (`ModelCacheBundle`, Morton-sorted) containing every non-transparent map mesh's Model SDF
+  and `(geometry, material)` Model Surface Cache.
+- `loadMap` accepts a `beforeAttach` hook so `uploadModelCaches` registers geometries and submits
+  `GPUGeometrySDFManager.upload_bundle(..., false)` before `ShadedGeometrySystem` attaches the
+  entities, preventing race-induced live GPU bakes.
+- `ViewWeapon` clears `ShadedGeometryFlags.SDFWorld` alongside `CastShadow` so the first-person
+  weapon does not inject into the SDF brick clipmap or occlude nearby GI/acoustic rays.
+- Pre-baked `model-caches.mcbn` files for all six maps (`aggressor` 8.16 MB, `am_thornish` 9.98 MB,
+  `oa_dm1` 5.80 MB, `oa_dm4` 6.50 MB, `oa_dm5` 5.32 MB, `oa_dm7` 6.68 MB) replace the deleted
+  `lightmap.svlm` volumes. Verified in Chrome 158 WebGPU across all six maps with zero console
+  errors, zero live SDF or surface-cache brick evaluations for map geometry, visible ScreenProbes
+  bounce lighting vs `?gi=ibl`, and active `GPUAcousticSystem` room reverb and per-band occlusion
+  solutions.
+

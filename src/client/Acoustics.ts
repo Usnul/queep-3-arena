@@ -1,5 +1,5 @@
 /*
- * Acoustics.ts -- what the level is made of, as far as sound is concerned.
+ * Acoustics.ts -- acoustic surface properties for the GPU acoustic simulation.
  *
  * Copyright (C) 2026 queep-3-arena contributors
  *
@@ -10,16 +10,10 @@
  *
  * ---
  *
- * Since meep 3.75 the acoustic simulation is traced on the GPU, live, through
- * the scene's brick clipmap -- the same voxelised world the probe clipmap GI
- * traces, built from the *drawn meshes* (`GPUAcousticSystem`). Nothing is baked
- * and no second copy of the level exists: the map's render geometry is the
- * acoustic scene, and the only thing this port adds to it is what a surface is
- * made of, an `AcousticBody` on each map mesh.
- *
- * Before 3.75 this file also built a CPU occluder scene from the brush hulls and
- * carried an offline-baked probe field (`tools/bake-audio.ts`,
- * `audio-probes.bin`). meep removed both halves; see D-208.
+ * `GPUAcousticSystem` traces sound live on the GPU through the scene's brick
+ * clipmap, shared with ScreenProbes GI and built from the drawn map meshes.
+ * Each map mesh entity carries an `AcousticBody` with `Q3_SURFACE` to define
+ * its absorption, scattering, and transmission bands.
  */
 
 import { AcousticBody } from '@woosh/meep-engine/src/engine/sound/simulation/ecs/AcousticBody.js';
